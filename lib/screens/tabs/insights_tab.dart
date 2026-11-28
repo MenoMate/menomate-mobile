@@ -13,18 +13,24 @@ import '../../services/api_service.dart';
 import '../../widgets/daily_insight_card.dart';
 import 'home_tab.dart' show showPhaseInfoSheet;
 
-final careServerInsightsProvider = FutureProvider<List<CareInsight>>((
-  ref,
-) async {
-  if (ref.watch(isOfflineTrackingProvider)) return const [];
-  final userId = ref.watch(currentUserIdProvider);
-  if (userId == null) return const [];
-  try {
-    return await ref.watch(apiServiceProvider).fetchCareInsights();
-  } catch (_) {
-    return const [];
-  }
-});
+final careServerInsightsProvider =
+    FutureProvider<({List<CareInsight> items, bool serverUnavailable})>((
+      ref,
+    ) async {
+      if (ref.watch(isOfflineTrackingProvider)) {
+        return (items: const <CareInsight>[], serverUnavailable: false);
+      }
+      final userId = ref.watch(currentUserIdProvider);
+      if (userId == null) {
+        return (items: const <CareInsight>[], serverUnavailable: false);
+      }
+      try {
+        final items = await ref.watch(apiServiceProvider).fetchCareInsights();
+        return (items: items, serverUnavailable: false);
+      } catch (_) {
+        return (items: const <CareInsight>[], serverUnavailable: true);
+      }
+    });
 
 /// Insights: MenoMate-generated understanding, kept strictly separate
 /// from Health Context (information the *user* provides — conditions,
@@ -75,23 +81,20 @@ class InsightsTab extends ConsumerWidget {
               _buildSectionHeader('For you today', colorScheme),
               _TodayCard(),
               const SizedBox(height: 20),
-              _buildSectionHeader('Current cycle phase', colorScheme),
-              const _PhaseCard(),
-              const SizedBox(height: 20),
               _buildSectionHeader('My patterns', colorScheme),
               const _CycleTrendsCard(),
               const SizedBox(height: 12),
               const _MyPatternsDetailsCard(),
+              const SizedBox(height: 12),
+              const _SymptomPatternsCard(),
               const _ServerCareInsightsCard(),
               const SizedBox(height: 20),
-              _buildSectionHeader('Symptom patterns', colorScheme),
-              const _SymptomPatternsCard(),
+              _buildSectionHeader('Understand your cycle', colorScheme),
+              const _PhaseCard(),
+              const SizedBox(height: 12),
+              const _CycleBasicsTopicCard(),
               const SizedBox(height: 20),
-              _buildSectionHeader(
-                'LEARN / EXPLORE',
-                colorScheme,
-                caption: true,
-              ),
+              _buildSectionHeader('Symptoms & health concerns', colorScheme),
               const _LearnCard(),
               const SizedBox(height: 36),
             ],
@@ -528,12 +531,14 @@ class _SymptomPatternsCard extends ConsumerWidget {
                               ),
                               Text(
                                 entry.value == 1
-                                    ? '1 day'
+                                    ? '1 day (single entry)'
                                     : '${entry.value} days',
                                 style: TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w600,
-                                  color: colorScheme.primary,
+                                  color: entry.value == 1
+                                      ? colorScheme.secondary
+                                      : colorScheme.primary,
                                 ),
                               ),
                             ],
@@ -547,11 +552,24 @@ class _SymptomPatternsCard extends ConsumerWidget {
                               backgroundColor:
                                   colorScheme.primary.withValues(alpha: 0.12),
                               valueColor: AlwaysStoppedAnimation<Color>(
-                                colorScheme.primary,
+                                entry.value == 1
+                                    ? colorScheme.secondary
+                                    : colorScheme.primary,
                               ),
                             ),
                           ),
-                          if (sevText.isNotEmpty || windowText.isNotEmpty) ...[
+                          if (entry.value == 1)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 4),
+                              child: Text(
+                                'Logged once — needs repeated entries across cycles to form a pattern.',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: colorScheme.secondary,
+                                ),
+                              ),
+                            )
+                          else if (sevText.isNotEmpty || windowText.isNotEmpty) ...[
                             const SizedBox(height: 4),
                             Text(
                               'Logged ${entry.value}x$sevText$windowText',
@@ -565,6 +583,16 @@ class _SymptomPatternsCard extends ConsumerWidget {
                       ),
                     );
                   },
+                ),
+              ],
+              if (pattern != null) ...[
+                const SizedBox(height: 4),
+                Text(
+                  'Observation window: ${pattern.effectiveWindowDays} active days (${pattern.loggedDays} logged). Missing days are never assumed symptom-free.',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: colorScheme.secondary.withValues(alpha: 0.85),
+                  ),
                 ),
               ],
             ],
@@ -626,65 +654,6 @@ class _LearnCard extends StatelessWidget {
   const _LearnCard();
 
   static const List<_LearnTopic> _topics = [
-    _LearnTopic(
-      icon: Icons.loop_rounded,
-      title: 'Cycle basics',
-      subtitle: 'Phases, typical 21–35 day range, and why cycles vary.',
-      intro:
-          'A menstrual cycle begins on Day 1 of bleeding and ends the day before the next period starts. Across adults, typical cycle lengths commonly span 21–35 days, with periods lasting 2–7 days.',
-      sections: [
-        _LearnSectionItem(
-          heading: 'Menstrual phase (Day 1 onward)',
-          body:
-              'The uterine lining sheds as estrogen and progesterone are low. Cramping, lower back ache, and fatigue are commonly logged during the first 1–3 days.',
-        ),
-        _LearnSectionItem(
-          heading: 'Follicular phase',
-          body:
-              'Overlaps menstruation and continues until ovulation. Rising estrogen stimulates follicles in the ovary and rebuilds the uterine lining.',
-        ),
-        _LearnSectionItem(
-          heading: 'Ovulatory phase (estimate only)',
-          body:
-              'A mid-cycle transition around ~14 days before the next expected period. Calendar estimates are approximations — confirmed ovulation requires lab testing, ultrasound, or validated ovulation/BBT tracking.',
-        ),
-        _LearnSectionItem(
-          heading: 'Luteal phase',
-          body:
-              'Follows ovulation until the next period. Progesterone rises and then falls if pregnancy does not occur, which can accompany mood shifts, bloating, or breast tenderness.',
-        ),
-        _LearnSectionItem(
-          heading: 'Why timing varies',
-          body:
-              'Sleep disruption, travel, stress, illness, exercise changes, and life-stage transitions can shift ovulation timing and overall cycle length.',
-        ),
-      ],
-      sourceNote: 'Grounded in ACOG & NHS menstrual cycle guidance. Informational only.',
-    ),
-    _LearnTopic(
-      icon: Icons.edit_calendar_outlined,
-      title: 'Tracking tips',
-      subtitle: 'Consistent logs make personal patterns clearer.',
-      intro:
-          'Small, steady entries are far more useful than trying to log everything perfectly.',
-      sections: [
-        _LearnSectionItem(
-          heading: 'Log period starts promptly',
-          body:
-              'Cycle length is measured from one period start to the next. Marking the start and end dates accurately keeps predictions and trends reliable.',
-        ),
-        _LearnSectionItem(
-          heading: 'Pain 0 vs. unlogged days',
-          body:
-              'Leaving pain blank means "not recorded" — MenoMate never assumes a missed day was pain-free. Setting pain to 0 records that you explicitly felt no pain.',
-        ),
-        _LearnSectionItem(
-          heading: 'Offline-first & editable',
-          body:
-              'You can log anytime without internet. Past days can be updated in place from Calendar, and pending entries sync automatically once online.',
-        ),
-      ],
-    ),
     _LearnTopic(
       icon: Icons.track_changes_outlined,
       title: 'Common concerns',
@@ -1161,11 +1130,14 @@ class _MyPatternsDetailsCard extends ConsumerWidget {
                 ),
               ],
 
-              // Symptom-by-cycle-day heatmap (when >= 2 symptoms logged with cycle days)
-              if (p.symptomByCycleBucket.isNotEmpty) ...[
+              // Symptom-by-cycle-day heatmap (only when >= 2 occurrences exist)
+              if (p.symptomByCycleBucket.values
+                      .expand((m) => m.values)
+                      .fold<int>(0, (a, b) => a + b) >=
+                  2) ...[
                 const SizedBox(height: 14),
                 Text(
-                  'Symptoms by cycle day window',
+                  'Symptom-by-cycle-day heatmap',
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
@@ -1173,17 +1145,10 @@ class _MyPatternsDetailsCard extends ConsumerWidget {
                   ),
                 ),
                 const SizedBox(height: 6),
-                for (final entry in p.symptomByCycleBucket.entries.take(4))
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 4),
-                    child: Text(
-                      '${_symptomLabel(entry.key)}: ${entry.value.entries.map((b) => '${b.key} (${b.value}x)').join(', ')}',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: colorScheme.secondary,
-                      ),
-                    ),
-                  ),
+                _SymptomCycleHeatmap(
+                  data: p.symptomByCycleBucket,
+                  colorScheme: colorScheme,
+                ),
               ],
 
               // Mood distribution (when >= 3 mood logs exist)
@@ -1238,11 +1203,39 @@ class _ServerCareInsightsCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final async = ref.watch(careServerInsightsProvider);
-    final insights = async.value;
-    if (insights == null || insights.isEmpty) {
-      return const SizedBox.shrink();
-    }
+    final result = async.value;
+    if (result == null) return const SizedBox.shrink();
     final scheme = Theme.of(context).colorScheme;
+
+    if (result.serverUnavailable) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 12),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            color: scheme.surface,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: scheme.outline),
+          ),
+          child: Row(
+            children: [
+              Icon(Icons.cloud_off_outlined, size: 16, color: scheme.secondary),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Server insights unavailable right now — showing your on-device patterns.',
+                  style: TextStyle(fontSize: 12, color: scheme.secondary),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final insights = result.items;
+    if (insights.isEmpty) return const SizedBox.shrink();
+
     return Padding(
       padding: const EdgeInsets.only(top: 12),
       child: Container(
@@ -1289,21 +1282,194 @@ class _ServerCareInsightsCard extends ConsumerWidget {
                   color: scheme.secondary,
                 ),
               ),
-              if (item.caveat != null && item.caveat!.isNotEmpty) ...[
-                const SizedBox(height: 2),
-                Text(
-                  item.caveat!,
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: scheme.secondary.withValues(alpha: 0.75),
-                  ),
+              const SizedBox(height: 2),
+              Text(
+                '${item.timePeriod} · ${item.confidence} confidence${item.caveat != null && item.caveat!.isNotEmpty ? ' · ${item.caveat}' : ''}',
+                style: TextStyle(
+                  fontSize: 11,
+                  color: scheme.secondary.withValues(alpha: 0.78),
                 ),
-              ],
+              ),
               const SizedBox(height: 8),
             ],
           ],
         ),
       ),
+    );
+  }
+}
+
+class _CycleBasicsTopicCard extends StatelessWidget {
+  const _CycleBasicsTopicCard();
+
+  static const _cycleTopic = _LearnTopic(
+    icon: Icons.loop_rounded,
+    title: 'Cycle basics & phase estimates',
+    subtitle: 'What a cycle is, phases, why lengths vary, and estimate limits.',
+    intro:
+        'A menstrual cycle runs from Day 1 of bleeding to the day before your next period. Typical adult cycles commonly range from 21–35 days, and natural variation from month to month is common.',
+    sections: [
+      _LearnSectionItem(
+        heading: 'Menstrual phase (Day 1 onward)',
+        body:
+            'Shedding of the uterine lining when estrogen and progesterone are low. Cramps, lower back ache, and fatigue are commonly logged here.',
+      ),
+      _LearnSectionItem(
+        heading: 'Follicular phase',
+        body:
+            'Overlaps menstruation and continues until ovulation as rising estrogen rebuilds the uterine lining.',
+      ),
+      _LearnSectionItem(
+        heading: 'Ovulatory phase (estimate only)',
+        body:
+            'Estimated around ~14 days before your next expected period. Calendar phase dates cannot confirm ovulation or hormone activity without lab, ultrasound, or validated ovulation tracking.',
+      ),
+      _LearnSectionItem(
+        heading: 'Luteal phase',
+        body:
+            'Spans from estimated ovulation until the next period; progesterone rises and then falls, which can coincide with PMS-related symptoms.',
+      ),
+      _LearnSectionItem(
+        heading: 'Why cycle lengths vary',
+        body:
+            'Sleep changes, stress, illness, travel, intense exercise, and life-stage transitions can shift ovulation timing and cycle length.',
+      ),
+    ],
+    sourceNote: 'Grounded in ACOG & NHS menstrual cycle guidance. Informational only.',
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Material(
+      color: scheme.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(color: scheme.outline),
+      ),
+      child: ListTile(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        leading: Container(
+          width: 36,
+          height: 36,
+          decoration: BoxDecoration(
+            color: scheme.primary.withValues(alpha: 0.1),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Icon(_cycleTopic.icon, color: scheme.primary, size: 20),
+        ),
+        title: Text(
+          _cycleTopic.title,
+          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+        ),
+        subtitle: Text(
+          _cycleTopic.subtitle,
+          style: TextStyle(fontSize: 12, color: scheme.secondary),
+        ),
+        trailing: Icon(Icons.chevron_right_rounded, color: scheme.secondary),
+        onTap: () => const _LearnCard()._openTopicSheet(context, _cycleTopic),
+      ),
+    );
+  }
+}
+
+class _SymptomCycleHeatmap extends StatelessWidget {
+  final Map<String, Map<String, int>> data;
+  final ColorScheme colorScheme;
+
+  const _SymptomCycleHeatmap({
+    required this.data,
+    required this.colorScheme,
+  });
+
+  static const _buckets = [
+    'Days 1-2',
+    'Days 3-5',
+    'Days 6-12',
+    'Days 13-16',
+    'Days 17+',
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final rows = data.entries.take(4).toList();
+    int maxCount = 1;
+    for (final r in rows) {
+      for (final c in r.value.values) {
+        if (c > maxCount) maxCount = c;
+      }
+    }
+
+    return Column(
+      children: [
+        Row(
+          children: [
+            const SizedBox(width: 84),
+            for (final b in _buckets)
+              Expanded(
+                child: Text(
+                  b.replaceFirst('Days ', 'D'),
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w600,
+                    color: colorScheme.secondary,
+                  ),
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        for (final row in rows)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 4),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 84,
+                  child: Text(
+                    _symptomLabel(row.key),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: colorScheme.onSurface,
+                    ),
+                  ),
+                ),
+                for (final b in _buckets)
+                  Expanded(
+                    child: Container(
+                      height: 22,
+                      margin: const EdgeInsets.symmetric(horizontal: 2),
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: (row.value[b] ?? 0) > 0
+                            ? colorScheme.primary.withValues(
+                                alpha: (0.18 +
+                                        0.65 *
+                                            ((row.value[b] ?? 0) / maxCount))
+                                    .clamp(0.18, 0.85),
+                              )
+                            : colorScheme.outline.withValues(alpha: 0.2),
+                        borderRadius: BorderRadius.circular(5),
+                      ),
+                      child: Text(
+                        (row.value[b] ?? 0) > 0 ? '${row.value[b]}' : '·',
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                          color: (row.value[b] ?? 0) > 0
+                              ? colorScheme.onSurface
+                              : colorScheme.secondary,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+      ],
     );
   }
 }
