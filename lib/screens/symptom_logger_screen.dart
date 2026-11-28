@@ -8,6 +8,7 @@ import '../core/theme.dart';
 import '../models/daily_log.dart';
 import '../providers/cycle_provider.dart';
 import '../providers/data_providers.dart';
+import '../providers/notification_provider.dart';
 import '../providers/offline_mode_provider.dart';
 import '../widgets/offline_banner.dart';
 
@@ -204,10 +205,12 @@ class _SymptomLoggerScreenState extends ConsumerState<SymptomLoggerScreen> {
     // stays open so the pending/not-synced state remains visible offline.
     switch (result) {
       case Fresh():
+        ref.read(notificationPrefsProvider.notifier).onDailyLogSaved();
         refreshAllAppData(ref);
         ScaffoldMessenger.of(context)
             .showSnackBar(const SnackBar(content: Text('Daily log saved')));
       case PendingSync():
+        ref.read(notificationPrefsProvider.notifier).onDailyLogSaved();
         refreshAllAppData(ref);
         ScaffoldMessenger.of(
           context,

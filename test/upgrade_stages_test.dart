@@ -488,6 +488,25 @@ void main() {
         // 6. Legacy Android timezone alias ('Asia/Calcutta') resolves to 'Asia/Kolkata'
         await service.ensureTimezoneInitialized('Asia/Calcutta');
         expect(service.currentTimezoneName, 'Asia/Kolkata');
+
+        // 7. Daily log saved when skipIfLoggedToday=true cancels today and schedules tomorrow (idempotent ID 1001)
+        fake.scheduled.clear();
+        await service.syncSchedules(
+          prefs: const NotificationPreferences(
+            dailyCheckInEnabled: true,
+            dailyHour: 20,
+            dailyMinute: 0,
+            skipIfLoggedToday: true,
+          ),
+          cycle: cycle,
+          isPredictionStale: false,
+          hasLoggedToday: true,
+          nowOverride: now,
+          overrideTzName: 'Asia/Kolkata',
+        );
+        expect(fake.scheduled.length, 1);
+        expect(fake.scheduled.single.id, NotificationService.dailyCheckInId);
+        expect(fake.scheduled.single.scheduledDate.day, now.day + 1);
       },
     );
   });

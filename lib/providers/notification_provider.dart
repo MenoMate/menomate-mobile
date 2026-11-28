@@ -25,9 +25,23 @@ class NotificationPrefsNotifier extends Notifier<NotificationPreferences> {
   static const _kPeriodMode = 'notif_period_mode';
 
   bool _initialized = false;
+  bool _periodStartObsolete = false;
 
   @override
   NotificationPreferences build() {
+    ref.listen<AsyncValue<DataState<CurrentCycleResponse?>>>(
+      currentCycleProvider,
+      (prev, next) {
+        if (!next.isLoading) {
+          final nextCycle = next.value?.dataOrNull;
+          if (nextCycle?.predictedNextPeriod != null &&
+              nextCycle?.predictionStatus != 'awaiting_next_start') {
+            _periodStartObsolete = false;
+          }
+          syncNow();
+        }
+      },
+    );
     if (!_initialized) {
       _initialized = true;
       Future.microtask(_loadAndInit);
@@ -144,11 +158,17 @@ class NotificationPrefsNotifier extends Notifier<NotificationPreferences> {
   /// Called immediately when the user logs a period start so no stale
   /// upcoming-period reminder fires.
   Future<void> cancelPeriodRemindersOnPeriodStart() async {
+    _periodStartObsolete = true;
     try {
       await ref.read(notificationServiceProvider).cancelPeriodReminders();
     } catch (e) {
       debugPrint('Failed to cancel period reminders: $e');
     }
+  }
+
+  /// Called only after a daily log is successfully saved (local or synced).
+  Future<void> onDailyLogSaved() async {
+    await syncNow(hasLoggedTodayOverride: true);
   }
 
   Future<void> sendTestNotification() async {
@@ -174,13 +194,18 @@ class NotificationPrefsNotifier extends Notifier<NotificationPreferences> {
     return recent.any((l) => l.logDate == todayIso);
   }
 
-  Future<void> syncNow() async {
+  Future<void> syncNow({bool? hasLoggedTodayOverride}) async {
     try {
       final service = ref.read(notificationServiceProvider);
       final cycleAsync = ref.read(currentCycleProvider);
+      if (cycleAsync.isLoading && !cycleAsync.hasValue) {
+        // Avoid cancelling/re-scheduling while cycle data is still hydrating at startup.
+        return;
+      }
       final cycleState = cycleAsync.value;
-      final isStale =
-          cycleState is PendingSync || cycleState is ConflictState;
+      final isStale = _periodStartObsolete ||
+          cycleState is PendingSync ||
+          cycleState is ConflictState;
       final CurrentCycleResponse? cycle = switch (cycleState) {
         Fresh(data: final d) => d,
         Cached(data: final d) => d,
@@ -189,23 +214,25 @@ class NotificationPrefsNotifier extends Notifier<NotificationPreferences> {
         _ => null,
       };
 
-      bool hasLoggedToday = false;
-      final userId = ref.read(currentUserIdProvider);
-      if (userId != null) {
-        final now = DateTime.now();
-        final todayIso =
-            '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
-        final recent = await ref
-            .read(dailyLogRepositoryProvider)
-            .loadRecentLocalLogs(userId, days: 2);
-        hasLoggedToday = recent.any((l) => l.logDate == todayIso);
+      bool loggedToday = hasLoggedTodayOverride ?? false;
+      if (hasLoggedTodayOverride == null) {
+        final userId = ref.read(currentUserIdProvider);
+        if (userId != null) {
+          final now = DateTime.now();
+          final todayIso =
+              '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+          final recent = await ref
+              .read(dailyLogRepositoryProvider)
+              .loadRecentLocalLogs(userId, days: 2);
+          loggedToday = recent.any((l) => l.logDate == todayIso);
+        }
       }
 
       await service.syncSchedules(
         prefs: state,
         cycle: cycle,
         isPredictionStale: isStale,
-        hasLoggedToday: hasLoggedToday,
+        hasLoggedToday: loggedToday,
       );
     } catch (e) {
       debugPrint('Notification sync failed: $e');
