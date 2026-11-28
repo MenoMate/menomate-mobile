@@ -542,7 +542,7 @@ class _AssistantTabState extends ConsumerState<AssistantTab> {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    'Choose whether MenoMate Care may use your personal records to personalize AI responses. You can turn this off anytime and still ask general questions.',
+                    'Choose whether MenoMate Care may use your personal records. When enabled and online, selected categories may be processed by MenoMate\u2019s backend and the external AI provider. Revoking stops sharing immediately, and general questions still work.',
                     style: TextStyle(
                       fontSize: 13,
                       color: scheme.secondary,
@@ -567,6 +567,18 @@ class _AssistantTabState extends ConsumerState<AssistantTab> {
                   ),
                   if (consent.consentGranted) ...[
                     const Divider(),
+                    if (consent.allowedCategories.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Text(
+                          'No categories are selected — Care can still answer general questions, but will not use personal records.',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: scheme.primary,
+                            height: 1.35,
+                          ),
+                        ),
+                      ),
                     CheckboxListTile(
                       contentPadding: EdgeInsets.zero,
                       title: const Text('Cycle history & predictions'),
@@ -639,6 +651,7 @@ class _CarePreferencesSheetState extends State<_CarePreferencesSheet> {
   bool _loading = true;
   bool _saving = false;
   String? _error;
+  String? _actionError;
 
   @override
   void initState() {
@@ -647,6 +660,12 @@ class _CarePreferencesSheetState extends State<_CarePreferencesSheet> {
   }
 
   Future<void> _load() async {
+    if (mounted) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     try {
       final loaded = await widget.api.fetchCareMemories();
       if (mounted) {
@@ -658,7 +677,8 @@ class _CarePreferencesSheetState extends State<_CarePreferencesSheet> {
     } catch (_) {
       if (mounted) {
         setState(() {
-          _error = 'Could not load saved preferences right now.';
+          _error =
+              'Could not load saved preferences. Check your connection and try again.';
           _loading = false;
         });
       }
@@ -703,9 +723,20 @@ class _CarePreferencesSheetState extends State<_CarePreferencesSheet> {
                 child: Center(child: CircularProgressIndicator()),
               )
             else if (_error != null)
-              Text(
-                _error!,
-                style: TextStyle(color: scheme.error, fontSize: 13),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    _error!,
+                    style: TextStyle(color: scheme.error, fontSize: 13),
+                  ),
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    onPressed: _load,
+                    icon: const Icon(Icons.refresh, size: 16),
+                    label: const Text('Retry'),
+                  ),
+                ],
               )
             else if (_items.isEmpty)
               const Text(
@@ -722,17 +753,34 @@ class _CarePreferencesSheetState extends State<_CarePreferencesSheet> {
                   trailing: IconButton(
                     icon: const Icon(Icons.delete_outline, size: 18),
                     onPressed: () async {
-                      await widget.api.deleteCareMemory(item.id);
-                      if (mounted) {
-                        setState(() {
-                          _items = _items
-                              .where((m) => m.id != item.id)
-                              .toList();
-                        });
+                      setState(() => _actionError = null);
+                      try {
+                        await widget.api.deleteCareMemory(item.id);
+                        if (mounted) {
+                          setState(() {
+                            _items = _items
+                                .where((m) => m.id != item.id)
+                                .toList();
+                          });
+                        }
+                      } catch (_) {
+                        if (mounted) {
+                          setState(() {
+                            _actionError =
+                                'Could not remove preference. Check your connection and try again.';
+                          });
+                        }
                       }
                     },
                   ),
                 ),
+            if (_actionError != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                _actionError!,
+                style: TextStyle(color: scheme.error, fontSize: 12),
+              ),
+            ],
             const Divider(height: 20),
             TextField(
               controller: _keyController,
@@ -757,7 +805,10 @@ class _CarePreferencesSheetState extends State<_CarePreferencesSheet> {
                       final k = _keyController.text.trim();
                       final v = _valueController.text.trim();
                       if (k.isEmpty || v.isEmpty) return;
-                      setState(() => _saving = true);
+                      setState(() {
+                        _saving = true;
+                        _actionError = null;
+                      });
                       try {
                         final created = await widget.api.upsertCareMemory(
                           category: 'care_preference',
@@ -772,6 +823,13 @@ class _CarePreferencesSheetState extends State<_CarePreferencesSheet> {
                               created,
                               ..._items.where((m) => m.id != created.id),
                             ];
+                          });
+                        }
+                      } catch (_) {
+                        if (mounted) {
+                          setState(() {
+                            _actionError =
+                                'Could not save preference. Check your connection and try again.';
                           });
                         }
                       } finally {
