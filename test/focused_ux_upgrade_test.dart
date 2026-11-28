@@ -22,6 +22,7 @@ import 'package:menomate_mobile/screens/tabs/insights_tab.dart';
 import 'package:menomate_mobile/screens/tabs/settings_tab.dart';
 import 'package:menomate_mobile/services/api_service.dart';
 import 'package:menomate_mobile/services/ble_service.dart';
+import 'package:menomate_mobile/widgets/interactive_cycle_ring.dart';
 import 'package:menomate_mobile/widgets/wearable_entry_card.dart';
 
 class _FixedProfileNotifier extends ProfileNotifier {
@@ -154,82 +155,75 @@ void main() {
       },
     );
 
-    testWidgets(
-      'WearableEntryCard renders all connection states cleanly',
-      (tester) async {
-        // Not configured
-        await tester.pumpWidget(
-          ProviderScope(
-            overrides: [
-              bleConnectionStatusProvider.overrideWith(
-                (ref) => Stream.value(BleConnectionStatus.disconnected),
-              ),
-              bleErrorProvider.overrideWith((ref) => Stream.value(null)),
-              wearableConfigProvider.overrideWith(
-                () => _FixedWearableConfigNotifier(const WearableConfigState()),
-              ),
-            ],
-            child: const MaterialApp(
-              home: Scaffold(body: WearableEntryCard()),
+    testWidgets('WearableEntryCard renders all connection states cleanly', (
+      tester,
+    ) async {
+      // Not configured
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            bleConnectionStatusProvider.overrideWith(
+              (ref) => Stream.value(BleConnectionStatus.disconnected),
             ),
-          ),
-        );
-        await tester.pumpAndSettle();
-        expect(find.text('Connect your wearable'), findsOneWidget);
+            bleErrorProvider.overrideWith((ref) => Stream.value(null)),
+            wearableConfigProvider.overrideWith(
+              () => _FixedWearableConfigNotifier(const WearableConfigState()),
+            ),
+          ],
+          child: const MaterialApp(home: Scaffold(body: WearableEntryCard())),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Connect your wearable'), findsOneWidget);
 
-        // Configured & disconnected
-        await tester.pumpWidget(
-          ProviderScope(
-            key: const ValueKey('wearable_disc'),
-            overrides: [
-              bleConnectionStatusProvider.overrideWith(
-                (ref) => Stream.value(BleConnectionStatus.disconnected),
-              ),
-              bleErrorProvider.overrideWith((ref) => Stream.value(null)),
-              wearableConfigProvider.overrideWith(
-                () => _FixedWearableConfigNotifier(
-                  const WearableConfigState(
-                    configuredDeviceId: 'AA:BB',
-                    configuredDeviceName: 'MenoMate-1',
-                  ),
+      // Configured & disconnected
+      await tester.pumpWidget(
+        ProviderScope(
+          key: const ValueKey('wearable_disc'),
+          overrides: [
+            bleConnectionStatusProvider.overrideWith(
+              (ref) => Stream.value(BleConnectionStatus.disconnected),
+            ),
+            bleErrorProvider.overrideWith((ref) => Stream.value(null)),
+            wearableConfigProvider.overrideWith(
+              () => _FixedWearableConfigNotifier(
+                const WearableConfigState(
+                  configuredDeviceId: 'AA:BB',
+                  configuredDeviceName: 'MenoMate-1',
                 ),
               ),
-            ],
-            child: const MaterialApp(
-              home: Scaffold(body: WearableEntryCard()),
             ),
-          ),
-        );
-        await tester.pumpAndSettle();
-        expect(find.text('Wearable disconnected'), findsOneWidget);
+          ],
+          child: const MaterialApp(home: Scaffold(body: WearableEntryCard())),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Wearable disconnected'), findsOneWidget);
 
-        // Connected
-        await tester.pumpWidget(
-          ProviderScope(
-            key: const ValueKey('wearable_conn'),
-            overrides: [
-              bleConnectionStatusProvider.overrideWith(
-                (ref) => Stream.value(BleConnectionStatus.connected),
-              ),
-              bleErrorProvider.overrideWith((ref) => Stream.value(null)),
-              wearableConfigProvider.overrideWith(
-                () => _FixedWearableConfigNotifier(
-                  const WearableConfigState(
-                    configuredDeviceId: 'AA:BB',
-                    configuredDeviceName: 'MenoMate-1',
-                  ),
+      // Connected
+      await tester.pumpWidget(
+        ProviderScope(
+          key: const ValueKey('wearable_conn'),
+          overrides: [
+            bleConnectionStatusProvider.overrideWith(
+              (ref) => Stream.value(BleConnectionStatus.connected),
+            ),
+            bleErrorProvider.overrideWith((ref) => Stream.value(null)),
+            wearableConfigProvider.overrideWith(
+              () => _FixedWearableConfigNotifier(
+                const WearableConfigState(
+                  configuredDeviceId: 'AA:BB',
+                  configuredDeviceName: 'MenoMate-1',
                 ),
               ),
-            ],
-            child: const MaterialApp(
-              home: Scaffold(body: WearableEntryCard()),
             ),
-          ),
-        );
-        await tester.pumpAndSettle();
-        expect(find.text('Connected · Open controls'), findsOneWidget);
-      },
-    );
+          ],
+          child: const MaterialApp(home: Scaffold(body: WearableEntryCard())),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Connected · Open controls'), findsOneWidget);
+    });
 
     testWidgets(
       'DeviceScreen shows discovery when unconfigured and gates actuators when unvalidated',
@@ -284,7 +278,9 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Wearable Controls & Safety'), findsOneWidget);
         expect(
-          find.textContaining('Actuator controls (heater and vibration) are disabled'),
+          find.textContaining(
+            'Actuator controls (heater and vibration) are disabled',
+          ),
           findsOneWidget,
         );
       },
@@ -298,7 +294,9 @@ void main() {
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
-              offlineModeProvider.overrideWith(() => _FixedOfflineNotifier(true)),
+              offlineModeProvider.overrideWith(
+                () => _FixedOfflineNotifier(true),
+              ),
               profileProvider.overrideWith(
                 () => _FixedProfileNotifier(
                   Fresh(Profile(userId: 'u1', name: 'Asha')),
@@ -358,10 +356,8 @@ void main() {
               ),
               localPatternSummaryProvider.overrideWith((ref) async => null),
               careServerInsightsProvider.overrideWith(
-                (ref) async => (
-                  items: const <CareInsight>[],
-                  serverUnavailable: true,
-                ),
+                (ref) async =>
+                    (items: const <CareInsight>[], serverUnavailable: true),
               ),
             ],
             child: MaterialApp(
@@ -424,5 +420,92 @@ void main() {
       expect(state.allowedCategories, isEmpty);
       expect(state.promptDismissed, false);
     });
+  });
+
+  group('Commit 4 — Ring & Device state accuracy', () {
+    test(
+      'connect_wearable action routes directly to CareActionTarget.device',
+      () {
+        expect(
+          resolveCareActionTarget('connect_wearable'),
+          CareActionTarget.device,
+        );
+      },
+    );
+
+    testWidgets(
+      'DeviceScreen omits MAC form and avoids fabricated state when rawJson is null',
+      (tester) async {
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              bleConnectionStatusProvider.overrideWith(
+                (ref) => Stream.value(BleConnectionStatus.connected),
+              ),
+              discoveredWearablesProvider.overrideWith(
+                (ref) => Stream.value(const []),
+              ),
+              bleErrorProvider.overrideWith((ref) => Stream.value(null)),
+              isOfflineTrackingProvider.overrideWithValue(false),
+              wearableConfigProvider.overrideWith(
+                () => _FixedWearableConfigNotifier(
+                  const WearableConfigState(
+                    configuredDeviceId: 'AA:BB',
+                    configuredDeviceName: 'MenoMate-1',
+                    hardwareSafetyValidated: false,
+                  ),
+                ),
+              ),
+            ],
+            child: const MaterialApp(home: DeviceScreen()),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Device identifier or MAC'), findsNothing);
+        expect(find.text('Register Device to Account'), findsNothing);
+        expect(
+          find.text(
+            'Capabilities: Reported by device upon verified connection',
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.text(
+            'Session telemetry unavailable until device reports status.',
+          ),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets(
+      'InteractiveCycleRing ignores taps outside the ring outer radius',
+      (tester) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: MenoMateTheme.sakuraTheme,
+            home: const Scaffold(
+              body: Center(
+                child: InteractiveCycleRing(
+                  currentDay: 5,
+                  cycleLength: 28,
+                  periodLength: 5,
+                  phase: 'menstrual',
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final ringBox = tester.getRect(find.byType(InteractiveCycleRing));
+        // Tap far corner (outside inscribed circle of the 236x236 box)
+        await tester.tapAt(ringBox.topLeft + const Offset(2, 2));
+        await tester.pump();
+        expect(find.text('Day 5'), findsOneWidget);
+        expect(find.text('Return to Day 5'), findsNothing);
+      },
+    );
   });
 }

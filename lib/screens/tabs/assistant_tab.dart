@@ -196,6 +196,8 @@ class _AssistantTabState extends ConsumerState<AssistantTab> {
       case CareActionTarget.historyTab:
         // History is a pushed detail route, not a tab: back returns here.
         context.push('/history');
+      case CareActionTarget.device:
+        context.push('/device');
       case CareActionTarget.homeTab:
         // Navigate to Home tab (index 0) where the wearable telemetry card is located
         ref.read(homeTabIndexProvider.notifier).setIndex(0);
@@ -540,7 +542,10 @@ class _AssistantTabState extends ConsumerState<AssistantTab> {
                   children: [
                     const Text(
                       'Care Personalization & Privacy',
-                      style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+                      style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                     const SizedBox(height: 6),
                     Text(
@@ -610,8 +615,9 @@ class _AssistantTabState extends ConsumerState<AssistantTab> {
                         subtitle: const Text(
                           'Logged symptoms, pain ratings, mood, and flow',
                         ),
-                        value:
-                            draftCats.contains(CarePrivacyCategories.dailyLogs),
+                        value: draftCats.contains(
+                          CarePrivacyCategories.dailyLogs,
+                        ),
                         onChanged: (v) => setSheetState(() {
                           if (v == true) {
                             draftCats.add(CarePrivacyCategories.dailyLogs);
@@ -626,14 +632,16 @@ class _AssistantTabState extends ConsumerState<AssistantTab> {
                         subtitle: const Text(
                           'Wearable session status and comfort feedback',
                         ),
-                        value: draftCats
-                            .contains(CarePrivacyCategories.deviceHistory),
+                        value: draftCats.contains(
+                          CarePrivacyCategories.deviceHistory,
+                        ),
                         onChanged: (v) => setSheetState(() {
                           if (v == true) {
                             draftCats.add(CarePrivacyCategories.deviceHistory);
                           } else {
-                            draftCats
-                                .remove(CarePrivacyCategories.deviceHistory);
+                            draftCats.remove(
+                              CarePrivacyCategories.deviceHistory,
+                            );
                           }
                         }),
                       ),
@@ -643,8 +651,9 @@ class _AssistantTabState extends ConsumerState<AssistantTab> {
                         subtitle: const Text(
                           'Explicit preferences you saved in Care',
                         ),
-                        value:
-                            draftCats.contains(CarePrivacyCategories.memories),
+                        value: draftCats.contains(
+                          CarePrivacyCategories.memories,
+                        ),
                         onChanged: (v) => setSheetState(() {
                           if (v == true) {
                             draftCats.add(CarePrivacyCategories.memories);
@@ -740,8 +749,7 @@ class _CarePreferencesSheetState extends State<CarePreferencesSheet> {
     } catch (_) {
       if (mounted) {
         setState(() {
-          _error =
-              'Could not load saved preferences. Check your connection and try again.';
+          _error = 'Could not load saved preferences. Check your connection and try again.';
           _loading = false;
         });
       }
@@ -829,8 +837,7 @@ class _CarePreferencesSheetState extends State<CarePreferencesSheet> {
                       } catch (_) {
                         if (mounted) {
                           setState(() {
-                            _actionError =
-                                'Could not remove preference. Check your connection and try again.';
+                            _actionError = 'Could not remove preference. Check your connection and try again.';
                           });
                         }
                       }
@@ -891,8 +898,7 @@ class _CarePreferencesSheetState extends State<CarePreferencesSheet> {
                       } catch (_) {
                         if (mounted) {
                           setState(() {
-                            _actionError =
-                                'Could not save preference. Check your connection and try again.';
+                            _actionError = 'Could not save preference. Check your connection and try again.';
                           });
                         }
                       } finally {
@@ -950,14 +956,8 @@ class _CareConsentBanner extends StatelessWidget {
                 onPressed: onConfigure,
                 child: const Text('Choose categories'),
               ),
-              TextButton(
-                onPressed: onAllowAll,
-                child: const Text('Allow all'),
-              ),
-              TextButton(
-                onPressed: onDecline,
-                child: const Text('Not now'),
-              ),
+              TextButton(onPressed: onAllowAll, child: const Text('Allow all')),
+              TextButton(onPressed: onDecline, child: const Text('Not now')),
             ],
           ),
         ],

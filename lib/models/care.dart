@@ -142,16 +142,19 @@ class CareInteractionResponse {
     final insightsRaw = json['insights'] as List<dynamic>?;
     return CareInteractionResponse(
       intent: json['intent'] as String,
-      responseText: (json['response_text'] ?? json['response']) as String? ?? '',
+      responseText:
+          (json['response_text'] ?? json['response']) as String? ?? '',
       isAiGenerated: json['is_ai_generated'] as bool? ?? false,
       tier: (tierRaw == 'urgent' || tierRaw == 'advisory') ? tierRaw! : 'info',
-      actions: actionsRaw
+      actions:
+          actionsRaw
               ?.map((e) => CareAction.fromJson(e as Map<String, dynamic>))
               .toList() ??
           const [],
       disclaimer: json['disclaimer'] as String? ?? '',
       therapyProfile: json['therapy_profile'] as String?,
-      insights: insightsRaw
+      insights:
+          insightsRaw
               ?.map((e) => CareInsight.fromJson(e as Map<String, dynamic>))
               .toList() ??
           const [],
@@ -183,6 +186,7 @@ enum CareActionTarget {
   logger,
   historyTab,
   homeTab,
+  device,
   therapy,
   emergencyInfo,
   none,
@@ -194,7 +198,7 @@ CareActionTarget resolveCareActionTarget(String id) {
     'log_period_start' => CareActionTarget.logger,
     'open_calendar' => CareActionTarget.historyTab,
     'open_history' => CareActionTarget.historyTab,
-    'connect_wearable' => CareActionTarget.homeTab,
+    'connect_wearable' => CareActionTarget.device,
     'view_therapy' => CareActionTarget.therapy,
     'seek_emergency_care' => CareActionTarget.emergencyInfo,
     'call_doctor' => CareActionTarget.emergencyInfo,
@@ -221,14 +225,10 @@ class CareTurn {
     this.topic,
     this.facts = const {},
   }) : text = text.length <= maxTextLength
-            ? text
-            : text.substring(0, maxTextLength);
+           ? text
+           : text.substring(0, maxTextLength);
 
   Map<String, dynamic> toJson() {
-    return {
-      'role': role,
-      'text': text,
-      if (topic != null) 'topic': topic,
-    };
+    return {'role': role, 'text': text, if (topic != null) 'topic': topic};
   }
 }

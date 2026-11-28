@@ -53,7 +53,8 @@ class _InteractiveCycleRingState extends State<InteractiveCycleRing> {
   }
 
   bool get _isExploring =>
-      _exploredDay != null && _exploredDay != widget.currentDay.clamp(1, max(1, widget.cycleLength));
+      _exploredDay != null &&
+      _exploredDay != widget.currentDay.clamp(1, max(1, widget.cycleLength));
 
   /// Mirrors backend `estimate_phase` count-back boundaries for display-only
   /// day exploration.
@@ -75,8 +76,9 @@ class _InteractiveCycleRingState extends State<InteractiveCycleRing> {
     final dy = localPosition.dy - center.dy;
     final dist = sqrt(dx * dx + dy * dy);
     final outerR = min(size.width / 2, size.height / 2);
-    // Ignore taps inside the central text area.
-    if (dist < outerR * 0.45) return;
+    final innerR = outerR * 0.52;
+    // Ignore taps inside the central text area or outside the outer ring.
+    if (dist < innerR || dist > outerR) return;
 
     // Angle from top (-pi/2) clockwise in [0, 2*pi).
     var angle = atan2(dy, dx) + pi / 2;
@@ -108,8 +110,10 @@ class _InteractiveCycleRingState extends State<InteractiveCycleRing> {
       children: [
         Center(
           child: GestureDetector(
-            onTapDown: (d) => _handleRingTouch(d.localPosition, const Size(250, 250)),
-            onPanUpdate: (d) => _handleRingTouch(d.localPosition, const Size(250, 250)),
+            onTapDown: (d) =>
+                _handleRingTouch(d.localPosition, const Size(250, 250)),
+            onPanUpdate: (d) =>
+                _handleRingTouch(d.localPosition, const Size(250, 250)),
             child: SizedBox(
               width: 250,
               height: 250,
@@ -216,8 +220,7 @@ class _InteractiveCycleRingState extends State<InteractiveCycleRing> {
                     max: maxDay.toDouble(),
                     divisions: maxDay - 1,
                     activeColor: phaseColor,
-                    onChanged: (v) =>
-                        setState(() => _exploredDay = v.round()),
+                    onChanged: (v) => setState(() => _exploredDay = v.round()),
                   ),
                 ),
               ),
@@ -236,9 +239,7 @@ class _InteractiveCycleRingState extends State<InteractiveCycleRing> {
               onPressed: () => setState(() => _exploredDay = null),
               icon: const Icon(Icons.today, size: 16),
               label: Text('Return to Day ${widget.currentDay}'),
-              style: TextButton.styleFrom(
-                visualDensity: VisualDensity.compact,
-              ),
+              style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
             ),
         ],
       ],
@@ -298,17 +299,18 @@ class CycleRingPainter extends CustomPainter {
       ];
       for (final seg in segments) {
         if (seg.$2 < seg.$1) continue;
-        const gap = 0.03;
+        const gap = 0.035;
         final rawSweep = 2 * pi * ((seg.$2 - seg.$1 + 1) / cycleLength);
         final startAngle =
             -pi / 2 + 2 * pi * ((seg.$1 - 1) / cycleLength) + gap / 2;
         final sweep = max(0.02, rawSweep - gap);
+        final isSelectedSeg = selectedDay >= seg.$1 && selectedDay <= seg.$2;
         final segColor = MenoMateTheme.ringPhaseColor(
           isDark: isDark,
           phase: seg.$3,
         );
         final segPaint = Paint()
-          ..color = segColor.withValues(alpha: 0.38)
+          ..color = segColor.withValues(alpha: isSelectedSeg ? 0.90 : 0.34)
           ..style = PaintingStyle.stroke
           ..strokeWidth = strokeWidth
           ..strokeCap = StrokeCap.butt;
@@ -316,15 +318,19 @@ class CycleRingPainter extends CustomPainter {
       }
     }
 
-    // Active progress arc up to selected/current day
+    // Subtle thin inner progress arc so all 4 coloured segments remain visible.
+    final progressRect = Rect.fromCircle(
+      center: center,
+      radius: radius - strokeWidth * 0.65,
+    );
     final activePaint = Paint()
-      ..color = activeColor
+      ..color = activeColor.withValues(alpha: 0.75)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = strokeWidth
+      ..strokeWidth = 3.5
       ..strokeCap = StrokeCap.round;
 
     final sweepAngle = 2 * pi * progress;
-    canvas.drawArc(rect, -pi / 2, sweepAngle, false, activePaint);
+    canvas.drawArc(progressRect, -pi / 2, sweepAngle, false, activePaint);
 
     // Selected-day outer halo when exploring a different day
     if (cycleLength > 0 && selectedDay != currentDay) {
@@ -339,11 +345,7 @@ class CycleRingPainter extends CustomPainter {
         10,
         Paint()..color = activeColor.withValues(alpha: 0.28),
       );
-      canvas.drawCircle(
-        selCenter,
-        6,
-        Paint()..color = activeColor,
-      );
+      canvas.drawCircle(selCenter, 6, Paint()..color = activeColor);
     }
 
     // Current-day marker dot on the ring
@@ -354,16 +356,8 @@ class CycleRingPainter extends CustomPainter {
         center.dx + radius * cos(curAngle),
         center.dy + radius * sin(curAngle),
       );
-      canvas.drawCircle(
-        markerCenter,
-        7,
-        Paint()..color = markerBorderColor,
-      );
-      canvas.drawCircle(
-        markerCenter,
-        4.5,
-        Paint()..color = markerFillColor,
-      );
+      canvas.drawCircle(markerCenter, 7, Paint()..color = markerBorderColor);
+      canvas.drawCircle(markerCenter, 4.5, Paint()..color = markerFillColor);
     }
   }
 
@@ -373,8 +367,11 @@ class CycleRingPainter extends CustomPainter {
         oldDelegate.activeColor != activeColor ||
         oldDelegate.backgroundColor != backgroundColor ||
         oldDelegate.cycleLength != cycleLength ||
+        oldDelegate.periodLength != periodLength ||
         oldDelegate.currentDay != currentDay ||
         oldDelegate.selectedDay != selectedDay ||
-        oldDelegate.isDark != isDark;
+        oldDelegate.isDark != isDark ||
+        oldDelegate.markerBorderColor != markerBorderColor ||
+        oldDelegate.markerFillColor != markerFillColor;
   }
 }

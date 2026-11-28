@@ -1,11 +1,9 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../models/device.dart';
 import '../models/wearable_state.dart';
-import '../providers/offline_mode_provider.dart';
 import '../providers/wearable_config_provider.dart';
-import '../services/api_service.dart';
 import '../services/ble_service.dart';
 
 class DeviceScreen extends ConsumerStatefulWidget {
@@ -16,51 +14,13 @@ class DeviceScreen extends ConsumerStatefulWidget {
 }
 
 class _DeviceScreenState extends ConsumerState<DeviceScreen> {
-  final _identifierController = TextEditingController();
-  bool _isRegistering = false;
-
-  @override
-  void dispose() {
-    _identifierController.dispose();
-    super.dispose();
-  }
-
   Future<void> _connectDiscovered(DiscoveredWearable item) async {
     final bleService = ref.read(bleServiceProvider);
     await bleService.connect(item.device);
     if (bleService.isConnected) {
-      await ref.read(wearableConfigProvider.notifier).setConfiguredDevice(
-            id: item.device.remoteId.str,
-            name: item.name,
-          );
-    }
-  }
-
-  Future<void> _registerIdentifier() async {
-    final id = _identifierController.text.trim();
-    if (id.isEmpty) return;
-    setState(() => _isRegistering = true);
-    try {
-      final api = ref.read(apiServiceProvider);
-      await api.registerDevice(DeviceCreate(deviceIdentifier: id));
-      await ref.read(wearableConfigProvider.notifier).setConfiguredDevice(
-            id: id,
-            name: 'MenoMate Wearable',
-          );
-      _identifierController.clear();
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Device registered to your account.')),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not register device: $e')),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _isRegistering = false);
+      await ref
+          .read(wearableConfigProvider.notifier)
+          .setConfiguredDevice(id: item.device.remoteId.str, name: item.name);
     }
   }
 
@@ -69,14 +29,15 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
     final colorScheme = Theme.of(context).colorScheme;
     final bleService = ref.watch(bleServiceProvider);
     final status =
-        ref.watch(bleConnectionStatusProvider).value ?? bleService.connectionStatus;
+        ref.watch(bleConnectionStatusProvider).value ??
+        bleService.connectionStatus;
     final discovered =
-        ref.watch(discoveredWearablesProvider).value ?? bleService.discoveredDevices;
+        ref.watch(discoveredWearablesProvider).value ??
+        bleService.discoveredDevices;
     final error = ref.watch(bleErrorProvider).value ?? bleService.errorMessage;
     final deviceStatus =
         ref.watch(wearableStatusProvider).value ?? bleService.deviceStatus;
     final config = ref.watch(wearableConfigProvider);
-    final offline = ref.watch(isOfflineTrackingProvider);
 
     final isConnected = status == BleConnectionStatus.connected;
     final isScanning = status == BleConnectionStatus.scanning;
@@ -84,9 +45,7 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
     final showDiscovery = !config.isConfigured && !isConnected;
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('MenoMate Wearable'),
-      ),
+      appBar: AppBar(title: const Text('MenoMate Wearable')),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 520),
@@ -105,10 +64,11 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
                           width: 44,
                           height: 44,
                           decoration: BoxDecoration(
-                            color: (isConnected
-                                    ? colorScheme.primary
-                                    : colorScheme.secondary)
-                                .withValues(alpha: 0.12),
+                            color:
+                                (isConnected
+                                        ? colorScheme.primary
+                                        : colorScheme.secondary)
+                                    .withValues(alpha: 0.12),
                             borderRadius: BorderRadius.circular(12),
                           ),
                           child: (isScanning || isConnecting)
@@ -164,7 +124,9 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
                       Container(
                         padding: const EdgeInsets.all(10),
                         decoration: BoxDecoration(
-                          color: colorScheme.errorContainer.withValues(alpha: 0.4),
+                          color: colorScheme.errorContainer.withValues(
+                            alpha: 0.4,
+                          ),
                           borderRadius: BorderRadius.circular(10),
                         ),
                         child: Text(
@@ -183,7 +145,10 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
                           Expanded(
                             child: OutlinedButton.icon(
                               onPressed: () => bleService.disconnect(),
-                              icon: const Icon(Icons.link_off_rounded, size: 18),
+                              icon: const Icon(
+                                Icons.link_off_rounded,
+                                size: 18,
+                              ),
                               label: const Text('Disconnect'),
                             ),
                           ),
@@ -212,8 +177,8 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
                                 isScanning
                                     ? 'Stop Scan'
                                     : (config.isConfigured
-                                        ? 'Scan to Reconnect'
-                                        : 'Scan for Wearable'),
+                                          ? 'Scan to Reconnect'
+                                          : 'Scan for Wearable'),
                               ),
                             ),
                           ),
@@ -335,7 +300,9 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
                         ),
                       const SizedBox(height: 12),
                       Text(
-                        'Capabilities: Thermal comfort relay · Vibration motor',
+                        deviceStatus.rawJson == null
+                            ? 'Capabilities: Reported by device upon verified connection'
+                            : 'Capabilities: Thermal comfort relay · Vibration motor',
                         style: TextStyle(
                           fontSize: 12,
                           color: colorScheme.secondary,
@@ -343,7 +310,9 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
                       ),
                       const SizedBox(height: 6),
                       Text(
-                        'Reported device state: Power ${deviceStatus.isPowerOn ? 'ON' : 'OFF'} · Heat ${deviceStatus.heatLevel.label} · Motor ${deviceStatus.motorMode.label}',
+                        deviceStatus.rawJson == null
+                            ? 'Session telemetry unavailable until device reports status.'
+                            : 'Reported device state: Power ${deviceStatus.isPowerOn ? 'ON' : 'OFF'} · Heat ${deviceStatus.heatLevel.label} · Motor ${deviceStatus.motorMode.label}',
                         style: TextStyle(
                           fontSize: 12,
                           color: colorScheme.secondary,
@@ -369,9 +338,11 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        isConnected
-                            ? 'Ready — no active actuator session running. Commands are only marked acknowledged or completed when confirmed by the device.'
-                            : 'Disconnected — connect your wearable to view live hardware status.',
+                        !isConnected
+                            ? 'Disconnected — connect your wearable to view live hardware status.'
+                            : deviceStatus.rawJson == null
+                            ? 'Connected — awaiting live telemetry from device.'
+                            : 'Ready — no active actuator session running. Commands are only marked acknowledged or completed when confirmed by the device.',
                         style: TextStyle(
                           fontSize: 13,
                           color: colorScheme.secondary,
@@ -384,76 +355,78 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
                 const SizedBox(height: 16),
               ],
 
-              // 5. Developer / Account Registration & Diagnostics (collapsed)
-              _DeviceCard(
-                colorScheme: colorScheme,
-                child: ExpansionTile(
-                  tilePadding: EdgeInsets.zero,
-                  childrenPadding: const EdgeInsets.only(top: 8),
-                  title: const Text(
-                    'Account Registration & Diagnostics',
-                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
-                  ),
-                  subtitle: Text(
-                    'Link device ID to account and view BLE diagnostics',
-                    style: TextStyle(fontSize: 12, color: colorScheme.secondary),
-                  ),
-                  children: [
-                    if (!offline) ...[
-                      TextField(
-                        controller: _identifierController,
-                        decoration: const InputDecoration(
-                          labelText: 'Device identifier or MAC',
-                          hintText: 'e.g. 00:1A:2B:3C:4D:5E',
-                          isDense: true,
+              if (config.isConfigured)
+                _DeviceCard(
+                  colorScheme: colorScheme,
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Paired Wearable',
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              config.configuredDeviceName ??
+                                  'MenoMate Wearable',
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: colorScheme.secondary,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                      const SizedBox(height: 10),
-                      SizedBox(
-                        width: double.infinity,
-                        child: OutlinedButton(
-                          onPressed: _isRegistering ? null : _registerIdentifier,
-                          child: _isRegistering
-                              ? const SizedBox(
-                                  width: 16,
-                                  height: 16,
-                                  child: CircularProgressIndicator(strokeWidth: 2),
-                                )
-                              : const Text('Register Device to Account'),
-                        ),
+                      TextButton(
+                        onPressed: () async {
+                          await bleService.disconnect();
+                          await ref
+                              .read(wearableConfigProvider.notifier)
+                              .clearConfiguredDevice();
+                        },
+                        child: const Text('Forget'),
                       ),
-                      const SizedBox(height: 12),
                     ],
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        'Service UUID: ${BleService.serviceUuid}\n'
-                        'Configured ID: ${config.configuredDeviceId ?? 'None'}',
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: colorScheme.secondary,
-                          height: 1.4,
-                        ),
+                  ),
+                ),
+
+              if (kDebugMode) ...[
+                const SizedBox(height: 16),
+                _DeviceCard(
+                  colorScheme: colorScheme,
+                  child: ExpansionTile(
+                    tilePadding: EdgeInsets.zero,
+                    childrenPadding: const EdgeInsets.only(top: 8),
+                    title: const Text(
+                      'Developer Diagnostics',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
-                    if (config.isConfigured) ...[
-                      const SizedBox(height: 10),
+                    children: [
                       Align(
                         alignment: Alignment.centerLeft,
-                        child: TextButton(
-                          onPressed: () async {
-                            await bleService.disconnect();
-                            await ref
-                                .read(wearableConfigProvider.notifier)
-                                .clearConfiguredDevice();
-                          },
-                          child: const Text('Forget Paired Wearable'),
+                        child: Text(
+                          'Service UUID: ${BleService.serviceUuid}\n'
+                          'Configured ID: ${config.configuredDeviceId ?? 'None'}',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: colorScheme.secondary,
+                            height: 1.4,
+                          ),
                         ),
                       ),
                     ],
-                  ],
+                  ),
                 ),
-              ),
+              ],
             ],
           ),
         ),
@@ -477,10 +450,7 @@ class _DeviceCard extends StatelessWidget {
         side: BorderSide(color: colorScheme.outline),
       ),
       clipBehavior: Clip.antiAlias,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: child,
-      ),
+      child: Padding(padding: const EdgeInsets.all(16), child: child),
     );
   }
 }

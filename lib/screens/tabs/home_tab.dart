@@ -221,9 +221,14 @@ class HomeTab extends ConsumerWidget {
                       final start = cycleData.latestPeriodStart!;
                       final end = cycleData.latestPeriodEnd!;
                       final endDay = DateTime(end.year, end.month, end.day);
-                      final days = DateTime.utc(end.year, end.month, end.day)
+                      final days =
+                          DateTime.utc(end.year, end.month, end.day)
                               .difference(
-                                DateTime.utc(start.year, start.month, start.day),
+                                DateTime.utc(
+                                  start.year,
+                                  start.month,
+                                  start.day,
+                                ),
                               )
                               .inDays +
                           1;
@@ -395,7 +400,8 @@ class HomeTab extends ConsumerWidget {
                         Builder(
                           builder: (context) {
                             final profile = profileAsync.value?.dataOrNull;
-                            final usualCycle = profile?.usualCycleDays ??
+                            final usualCycle =
+                                profile?.usualCycleDays ??
                                 (cycleData.predictionSource == 'usual_cycle'
                                     ? cycleData.predictedCycleLength
                                     : null);
@@ -443,15 +449,33 @@ class HomeTab extends ConsumerWidget {
                     child: CircularProgressIndicator(),
                   ),
                 ),
-                error: (err, _) => Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: colorScheme.surface,
-                    borderRadius: BorderRadius.circular(18),
-                  ),
-                  child: Text('Error loading cycle data: $err'),
-                ),
+                error: (err, _) {
+                  debugPrint('HomeTab cycle load error: $err');
+                  return Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(20),
+                    decoration: BoxDecoration(
+                      color: colorScheme.surface,
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: colorScheme.outline),
+                    ),
+                    child: Column(
+                      children: [
+                        Text(
+                          'Couldn\u2019t load your cycle overview right now.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: colorScheme.secondary),
+                        ),
+                        const SizedBox(height: 10),
+                        OutlinedButton.icon(
+                          onPressed: () => ref.invalidate(currentCycleProvider),
+                          icon: const Icon(Icons.refresh, size: 16),
+                          label: const Text('Retry'),
+                        ),
+                      ],
+                    ),
+                  );
+                },
               ),
 
               const SizedBox(height: 20),
@@ -522,10 +546,9 @@ class _CompactCycleStatsRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    final String cycleLabel =
-        avgCycleDays != null || usualCycleDays == null
-            ? 'Avg cycle'
-            : 'Usual cycle';
+    final String cycleLabel = avgCycleDays != null || usualCycleDays == null
+        ? 'Avg cycle'
+        : 'Usual cycle';
     final int? cycleValue = avgCycleDays ?? usualCycleDays;
 
     return Row(
@@ -564,17 +587,12 @@ class _CompactCycleStatsRow extends StatelessWidget {
         ),
         Text(
           label,
-          style: TextStyle(
-            fontSize: 11,
-            color: colorScheme.secondary,
-          ),
+          style: TextStyle(fontSize: 11, color: colorScheme.secondary),
         ),
       ],
     );
   }
 }
-
-
 
 /// Calm explainer for the cycle-phase label.
 Future<void> showPhaseInfoSheet(BuildContext context) {
