@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart' show DateFormat;
 
-import '../../content/insight_library.dart';
 import '../../core/format.dart';
 import '../../data/sync_policy.dart';
 import '../../models/care.dart';
@@ -10,7 +10,6 @@ import '../../providers/cycle_provider.dart';
 import '../../providers/data_providers.dart';
 import '../../providers/offline_mode_provider.dart';
 import '../../services/api_service.dart';
-import '../../widgets/daily_insight_card.dart';
 import 'home_tab.dart' show showPhaseInfoSheet;
 
 final careServerInsightsProvider =
@@ -77,10 +76,6 @@ class InsightsTab extends ConsumerWidget {
           child: ListView(
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
             children: [
-              _buildSectionHeader('FOR YOU', colorScheme, caption: true),
-              _buildSectionHeader('For you today', colorScheme),
-              _TodayCard(),
-              const SizedBox(height: 20),
               _buildSectionHeader('My patterns', colorScheme),
               const _CycleTrendsCard(),
               const SizedBox(height: 12),
@@ -128,75 +123,6 @@ class InsightsTab extends ConsumerWidget {
       child: Text(
         title,
         style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-      ),
-    );
-  }
-}
-
-/// Today's deterministic pair, rendered as the hero: a soft tint lifts it
-/// above the plain section cards. Same provider and same display widgets
-/// as the Home card — one system, two surfaces.
-class _TodayCard extends ConsumerWidget {
-  const _TodayCard();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    final insightAsync = ref.watch(dailyInsightProvider);
-
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: colorScheme.primary.withValues(
-          alpha: theme.brightness == Brightness.dark ? 0.14 : 0.08,
-        ),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: colorScheme.outline),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.03),
-            blurRadius: 16,
-            offset: const Offset(0, 6),
-          ),
-        ],
-      ),
-      child: insightAsync.when(
-        data: (pair) {
-          final insight =
-              pair?.insight ??
-              const InsightPiece(
-                body: 'Listen to your body today and take it easy.',
-              );
-          final action = pair?.action;
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              InsightPieceBody(piece: insight),
-              if (action != null) ...[
-                const SizedBox(height: 12),
-                const InsightSectionLabel(text: 'Something to try'),
-                const SizedBox(height: 4),
-                InsightPieceBody(piece: action, quiet: true),
-              ],
-            ],
-          );
-        },
-        loading: () => const Center(
-          child: Padding(
-            padding: EdgeInsets.all(12.0),
-            child: CircularProgressIndicator(strokeWidth: 2),
-          ),
-        ),
-        error: (_, _) => Text(
-          'Could not fetch your daily insight. Please try again later.',
-          style: TextStyle(
-            fontSize: 14,
-            color: Theme.of(context).colorScheme.onSurface
-                .withValues(alpha: 0.7),
-          ),
-        ),
       ),
     );
   }
@@ -288,29 +214,29 @@ class _CycleTrendsCard extends ConsumerWidget {
               ),
             );
           }
-          final sorted = cycles.toList()
-            ..sort((a, b) => a.periodStart.compareTo(b.periodStart));
           final pattern = ref.watch(localPatternSummaryProvider).value;
-          final cycleLengths = pattern?.observedCycleLengths ?? const <int>[];
-          final periodLengths = [
-            for (final c in sorted)
-              if (c.periodLengthDays != null) c.periodLengthDays!,
-          ].take(6).toList();
+          final cycleSeries = pattern?.cycleLengthSeries ?? const [];
+          final periodSeries = pattern?.periodDurationSeries ?? const [];
+          String shortDate(String iso) {
+            final dt = DateTime.tryParse(iso);
+            return dt != null ? DateFormat('M/d').format(dt) : iso;
+          }
+
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'You\u2019ve logged ${cycles.length} ${cycles.length == 1 ? 'cycle' : 'cycles'}.',
+                'You\u2019ve logged ${cycles.length} ${cycles.length == 1 ? 'cycle' : 'cycles'} (all recorded history).',
                 style: TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.bold,
                   color: colorScheme.onSurface,
                 ),
               ),
-              if (cycleLengths.length >= 2) ...[
+              if (cycleSeries.length >= 2) ...[
                 const SizedBox(height: 12),
                 Text(
-                  'Observed cycle lengths (start-to-start)',
+                  'Latest ${cycleSeries.length} observed cycle lengths (start-to-start)',
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
@@ -319,11 +245,12 @@ class _CycleTrendsCard extends ConsumerWidget {
                 ),
                 const SizedBox(height: 6),
                 SizedBox(
-                  height: 88,
+                  height: 98,
                   width: double.infinity,
                   child: CustomPaint(
                     painter: _TrendBarsPainter(
-                      values: cycleLengths,
+                      values: [for (final e in cycleSeries) e.days],
+                      subLabels: [for (final e in cycleSeries) shortDate(e.startDate)],
                       barColor: colorScheme.tertiary,
                       labelColor: colorScheme.secondary,
                     ),
@@ -340,10 +267,10 @@ class _CycleTrendsCard extends ConsumerWidget {
                   ),
                 ),
               ],
-              if (periodLengths.length >= 2) ...[
+              if (periodSeries.length >= 2) ...[
                 const SizedBox(height: 12),
                 Text(
-                  'Recorded period durations (days)',
+                  'Latest ${periodSeries.length} recorded period durations (days)',
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
@@ -352,11 +279,12 @@ class _CycleTrendsCard extends ConsumerWidget {
                 ),
                 const SizedBox(height: 6),
                 SizedBox(
-                  height: 88,
+                  height: 98,
                   width: double.infinity,
                   child: CustomPaint(
                     painter: _TrendBarsPainter(
-                      values: periodLengths,
+                      values: [for (final e in periodSeries) e.days],
+                      subLabels: [for (final e in periodSeries) shortDate(e.startDate)],
                       barColor: colorScheme.primary,
                       labelColor: colorScheme.secondary,
                     ),
@@ -386,11 +314,15 @@ class _CycleTrendsCard extends ConsumerWidget {
 /// line — the bars show exactly what was logged and nothing more.
 class _TrendBarsPainter extends CustomPainter {
   final List<int> values;
+  final List<String>? subLabels;
+  final int? fixedMax;
   final Color barColor;
   final Color labelColor;
 
   _TrendBarsPainter({
     required this.values,
+    this.subLabels,
+    this.fixedMax,
     required this.barColor,
     required this.labelColor,
   });
@@ -398,16 +330,19 @@ class _TrendBarsPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     if (values.isEmpty) return;
-    final maxValue = values.reduce((a, b) => a > b ? a : b);
+    final maxValue = fixedMax ?? values.reduce((a, b) => a > b ? a : b);
     if (maxValue <= 0) return;
-    const labelReserve = 20.0;
+    final hasSub = subLabels != null && subLabels!.length == values.length;
+    final labelReserve = hasSub ? 32.0 : 20.0;
     final chartHeight = size.height - labelReserve;
     final slot = size.width / values.length;
     final barWidth = (slot * 0.5).clamp(12.0, 36.0);
     final barPaint = Paint()..color = barColor.withValues(alpha: 0.85);
     for (var i = 0; i < values.length; i++) {
-      final fraction = values[i] / maxValue;
-      final barHeight = (chartHeight * fraction).clamp(8.0, chartHeight);
+      final fraction = (values[i] / maxValue).clamp(0.0, 1.0);
+      final barHeight = values[i] == 0
+          ? 4.0
+          : (chartHeight * fraction).clamp(8.0, chartHeight);
       final centerX = slot * i + slot / 2;
       final rect = RRect.fromLTRBR(
         centerX - barWidth / 2,
@@ -426,14 +361,32 @@ class _TrendBarsPainter extends CustomPainter {
       )..layout(maxWidth: slot);
       labelPainter.paint(
         canvas,
-        Offset(centerX - labelPainter.width / 2, chartHeight + 4),
+        Offset(centerX - labelPainter.width / 2, chartHeight + 3),
       );
+      if (hasSub) {
+        final subPainter = TextPainter(
+          text: TextSpan(
+            text: subLabels![i],
+            style: TextStyle(
+              fontSize: 9,
+              color: labelColor.withValues(alpha: 0.78),
+            ),
+          ),
+          textDirection: TextDirection.ltr,
+        )..layout(maxWidth: slot);
+        subPainter.paint(
+          canvas,
+          Offset(centerX - subPainter.width / 2, chartHeight + 17),
+        );
+      }
     }
   }
 
   @override
   bool shouldRepaint(covariant _TrendBarsPainter oldDelegate) {
     return oldDelegate.values != values ||
+        oldDelegate.subLabels != subLabels ||
+        oldDelegate.fixedMax != fixedMax ||
         oldDelegate.barColor != barColor ||
         oldDelegate.labelColor != labelColor;
   }
@@ -451,8 +404,8 @@ class _SymptomPatternsCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colorScheme = Theme.of(context).colorScheme;
+    final patternAsync = ref.watch(localPatternSummaryProvider);
     final frequenciesAsync = ref.watch(symptomFrequencyProvider);
-    final pattern = ref.watch(localPatternSummaryProvider).value;
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -461,9 +414,38 @@ class _SymptomPatternsCard extends ConsumerWidget {
         borderRadius: BorderRadius.circular(18),
         border: Border.all(color: colorScheme.outline),
       ),
-      child: frequenciesAsync.when(
-        data: (frequencies) {
-          if (frequencies.isEmpty) {
+      child: patternAsync.when(
+        data: (pattern) {
+          final stats = pattern?.symptomStats;
+          final fallbackFreqs = frequenciesAsync.value;
+          final entries = (stats != null && stats.isNotEmpty)
+              ? [
+                  for (final s in stats.take(5))
+                    (
+                      symptom: s.symptom,
+                      count: s.count,
+                      avgSeverity: s.avgSeverity,
+                    ),
+                ]
+              : (stats == null &&
+                    fallbackFreqs != null &&
+                    fallbackFreqs.isNotEmpty)
+                  ? ((fallbackFreqs.entries.toList()
+                        ..sort((a, b) => b.value.compareTo(a.value)))
+                      .take(5)
+                      .map((e) => (
+                            symptom: e.key,
+                            count: e.value,
+                            avgSeverity: null as double?,
+                          ))
+                      .toList())
+                  : const <({
+                      String symptom,
+                      int count,
+                      double? avgSeverity,
+                    })>[];
+
+          if (entries.isEmpty) {
             return Text(
               'Log symptoms to see patterns here.',
               style: TextStyle(
@@ -473,13 +455,7 @@ class _SymptomPatternsCard extends ConsumerWidget {
               ),
             );
           }
-          final ranked = frequencies.entries.toList()
-            ..sort((a, b) => b.value.compareTo(a.value));
-          final topCount = ranked.first.value;
-          final statsById = {
-            if (pattern != null)
-              for (final s in pattern.symptomStats) s.symptom: s,
-          };
+          final topCount = entries.first.count;
 
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -492,25 +468,33 @@ class _SymptomPatternsCard extends ConsumerWidget {
                   color: colorScheme.onSurface,
                 ),
               ),
+              if (pattern != null) ...[
+                const SizedBox(height: 2),
+                Text(
+                  'Last ${pattern.windowDays} days (${pattern.effectiveWindowDays} active days · ${pattern.loggedDays} logged)',
+                  style: TextStyle(fontSize: 11, color: colorScheme.secondary),
+                ),
+              ],
               const SizedBox(height: 12),
-              for (final entry in ranked.take(5)) ...[
+              for (final entry in entries) ...[
                 Builder(
                   builder: (context) {
-                    final stat = statsById[entry.key];
-                    final buckets = pattern?.symptomByCycleBucket[entry.key];
+                    final buckets =
+                        pattern?.symptomByCycleBucket[entry.symptom];
                     String? topWindow;
                     if (buckets != null && buckets.isNotEmpty) {
                       final sortedB = buckets.entries.toList()
                         ..sort((a, b) => b.value.compareTo(a.value));
                       topWindow = sortedB.first.key;
                     }
-                    final sevText = stat?.avgSeverity != null
-                        ? ' · avg ${stat!.avgSeverity!.toStringAsFixed(1)}/5'
+                    final sevText = entry.avgSeverity != null
+                        ? ' · avg ${entry.avgSeverity!.toStringAsFixed(1)}/5'
                         : '';
                     final windowText =
                         topWindow != null ? ' · most often $topWindow' : '';
-                    final ratio =
-                        topCount > 0 ? (entry.value / topCount).clamp(0.1, 1.0) : 0.0;
+                    final ratio = topCount > 0
+                        ? (entry.count / topCount).clamp(0.1, 1.0)
+                        : 0.0;
 
                     return Padding(
                       padding: const EdgeInsets.only(bottom: 12),
@@ -521,7 +505,7 @@ class _SymptomPatternsCard extends ConsumerWidget {
                             children: [
                               Expanded(
                                 child: Text(
-                                  _symptomLabel(entry.key),
+                                  _symptomLabel(entry.symptom),
                                   style: TextStyle(
                                     fontSize: 14,
                                     fontWeight: FontWeight.w600,
@@ -530,13 +514,13 @@ class _SymptomPatternsCard extends ConsumerWidget {
                                 ),
                               ),
                               Text(
-                                entry.value == 1
+                                entry.count == 1
                                     ? '1 day (single entry)'
-                                    : '${entry.value} days',
+                                    : '${entry.count} days',
                                 style: TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w600,
-                                  color: entry.value == 1
+                                  color: entry.count == 1
                                       ? colorScheme.secondary
                                       : colorScheme.primary,
                                 ),
@@ -552,13 +536,13 @@ class _SymptomPatternsCard extends ConsumerWidget {
                               backgroundColor:
                                   colorScheme.primary.withValues(alpha: 0.12),
                               valueColor: AlwaysStoppedAnimation<Color>(
-                                entry.value == 1
+                                entry.count == 1
                                     ? colorScheme.secondary
                                     : colorScheme.primary,
                               ),
                             ),
                           ),
-                          if (entry.value == 1)
+                          if (entry.count == 1)
                             Padding(
                               padding: const EdgeInsets.only(top: 4),
                               child: Text(
@@ -572,7 +556,7 @@ class _SymptomPatternsCard extends ConsumerWidget {
                           else if (sevText.isNotEmpty || windowText.isNotEmpty) ...[
                             const SizedBox(height: 4),
                             Text(
-                              'Logged ${entry.value}x$sevText$windowText',
+                              'Logged ${entry.count}x$sevText$windowText',
                               style: TextStyle(
                                 fontSize: 11,
                                 color: colorScheme.secondary,
@@ -588,7 +572,7 @@ class _SymptomPatternsCard extends ConsumerWidget {
               if (pattern != null) ...[
                 const SizedBox(height: 4),
                 Text(
-                  'Observation window: ${pattern.effectiveWindowDays} active days (${pattern.loggedDays} logged). Missing days are never assumed symptom-free.',
+                  'Missing days are never assumed symptom-free. Correlation does not prove causation.',
                   style: TextStyle(
                     fontSize: 11,
                     color: colorScheme.secondary.withValues(alpha: 0.85),
@@ -1053,7 +1037,7 @@ class _MyPatternsDetailsCard extends ConsumerWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            '${p.painLoggedDays}',
+                            '${p.painAboveZeroDays}',
                             style: TextStyle(
                               fontSize: 18,
                               fontWeight: FontWeight.bold,
@@ -1061,7 +1045,7 @@ class _MyPatternsDetailsCard extends ConsumerWidget {
                             ),
                           ),
                           Text(
-                            'Pain days (${p.explicitZeroPainDays} at 0)',
+                            'Pain >0 (${p.explicitZeroPainDays} at 0 · ${p.unratedPainDays} unrated)',
                             style: TextStyle(
                               fontSize: 11,
                               color: colorScheme.secondary,
@@ -1074,11 +1058,11 @@ class _MyPatternsDetailsCard extends ConsumerWidget {
                 ],
               ),
 
-              // Pain severity trend (when >= 2 pain logs exist)
+              // Pain severity trend (fixed 0-10 vertical scale)
               if (recentPains.length >= 2) ...[
                 const SizedBox(height: 14),
                 Text(
-                  'Recent pain scores (0–10)',
+                  'Recent pain scores (0–10 fixed scale · last ${recentPains.length})',
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
@@ -1087,11 +1071,16 @@ class _MyPatternsDetailsCard extends ConsumerWidget {
                 ),
                 const SizedBox(height: 6),
                 SizedBox(
-                  height: 76,
+                  height: 88,
                   width: double.infinity,
                   child: CustomPaint(
                     painter: _TrendBarsPainter(
                       values: [for (final e in recentPains) e.pain],
+                      subLabels: [
+                        for (final e in recentPains)
+                          DateFormat('M/d').format(DateTime.parse(e.date)),
+                      ],
+                      fixedMax: 10,
                       barColor: colorScheme.secondary,
                       labelColor: colorScheme.secondary,
                     ),
@@ -1109,7 +1098,7 @@ class _MyPatternsDetailsCard extends ConsumerWidget {
               if (p.cycleComparison != null) ...[
                 const SizedBox(height: 14),
                 Text(
-                  'Same-day cycle comparison (through Day ${p.cycleComparison!.currentDay})',
+                  'Same-day cycle comparison (Days 1–${p.cycleComparison!.currentDay}${p.cycleComparison!.isCurrentIncomplete ? ' · ongoing cycle' : ''})',
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
@@ -1120,8 +1109,8 @@ class _MyPatternsDetailsCard extends ConsumerWidget {
                 Text(
                   p.cycleComparison!.currentPainAvg != null &&
                           p.cycleComparison!.previousPainAvg != null
-                      ? 'Current cycle avg pain: ${p.cycleComparison!.currentPainAvg}/10 (${p.cycleComparison!.currentLogCount} logs) vs previous cycle: ${p.cycleComparison!.previousPainAvg}/10 (${p.cycleComparison!.previousLogCount} logs).'
-                      : 'Need pain logs in both current and previous cycles through Day ${p.cycleComparison!.currentDay} to compare.',
+                      ? 'Current cycle avg pain: ${p.cycleComparison!.currentPainAvg}/10 (${p.cycleComparison!.currentPainCount} pain-rated of ${p.cycleComparison!.currentLogCount} logs) vs previous cycle: ${p.cycleComparison!.previousPainAvg}/10 (${p.cycleComparison!.previousPainCount} pain-rated of ${p.cycleComparison!.previousLogCount} logs).'
+                      : 'Need pain-rated logs in both current and previous cycles through Day ${p.cycleComparison!.currentDay} to compare.',
                   style: TextStyle(
                     fontSize: 12,
                     color: colorScheme.secondary,

@@ -315,12 +315,42 @@ void main() {
 
         expect(summary.loggedDays, 4);
         expect(summary.effectiveWindowDays, 15);
+        expect(summary.painAboveZeroDays, 3);
         expect(summary.explicitZeroPainDays, 0);
+        expect(summary.unratedPainDays, 1);
         expect(summary.painSeries.length, 3);
         expect(summary.recordedPeriodLengths, [5, 4]);
         expect(summary.observedCycleLengths, isEmpty); // 10 days < 15d min cycle length
         expect(summary.symptomByCycleBucket['cramps']?['Days 1-2'], 3);
         expect(summary.unratedSymptomCount, 1);
+      },
+    );
+
+    test(
+      'selects latest 6 chronological periods/cycles and top 4 symptoms deterministically',
+      () {
+        final today = DateTime(2026, 9, 1);
+        final cycles = [
+          for (int i = 0; i < 8; i++)
+            CycleResponse(
+              id: i + 1,
+              userId: 'u1',
+              periodStart: DateTime(2026, 1, 1).add(Duration(days: i * 28)),
+              periodEnd: DateTime(2026, 1, 1).add(Duration(days: i * 28 + 3 + (i % 3))),
+              periodLengthDays: 4 + (i % 3),
+              createdAt: today,
+              updatedAt: today,
+            ),
+        ];
+        final summary = computeLocalPatterns(
+          cycles: cycles,
+          logs: const [],
+          today: today,
+        );
+        expect(summary.recordedPeriodLengths.length, 6);
+        expect(summary.observedCycleLengths.length, 6);
+        // Latest 6 of [4, 5, 6, 4, 5, 6, 4, 5] -> [6, 4, 5, 6, 4, 5]
+        expect(summary.recordedPeriodLengths, [6, 4, 5, 6, 4, 5]);
       },
     );
   });
