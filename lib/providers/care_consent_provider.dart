@@ -2,6 +2,10 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../providers/data_providers.dart';
+import '../providers/offline_mode_provider.dart';
+import '../services/api_service.dart';
+
 class CarePrivacyCategories {
   static const String cycles = 'cycles';
   static const String dailyLogs = 'daily_logs';
@@ -25,12 +29,7 @@ class CareConsentState {
   const CareConsentState({
     this.consentGranted = false,
     this.promptDismissed = false,
-    this.allowedCategories = const {
-      CarePrivacyCategories.cycles,
-      CarePrivacyCategories.dailyLogs,
-      CarePrivacyCategories.deviceHistory,
-      CarePrivacyCategories.memories,
-    },
+    this.allowedCategories = const {},
   });
 
   CareConsentState copyWith({
@@ -57,12 +56,12 @@ class CareConsentNotifier extends Notifier<CareConsentState> {
   CareConsentState build() {
     if (!_loaded) {
       _loaded = true;
-      Future.microtask(_load);
+      Future.microtask(_loadAndSync);
     }
     return const CareConsentState();
   }
 
-  Future<void> _load() async {
+  Future<void> _loadAndSync() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final granted = prefs.getBool(_kConsentGranted) ?? false;
@@ -71,16 +70,32 @@ class CareConsentNotifier extends Notifier<CareConsentState> {
       state = CareConsentState(
         consentGranted: granted,
         promptDismissed: dismissed,
-        allowedCategories: cats != null
-            ? cats.toSet()
-            : CarePrivacyCategories.all.toSet(),
+        allowedCategories: cats != null ? cats.toSet() : const <String>{},
       );
+      await syncFromServer();
     } catch (e) {
       debugPrint('Failed to load Care consent state: $e');
     }
   }
 
-  Future<void> _persist(CareConsentState next) async {
+  Future<void> syncFromServer() async {
+    try {
+      if (ref.read(isOfflineTrackingProvider)) return;
+      final userId = ref.read(currentUserIdProvider);
+      if (userId == null) return;
+      final remote = await ref.read(apiServiceProvider).fetchCareConsent();
+      final next = CareConsentState(
+        consentGranted: remote.consentGranted,
+        promptDismissed: state.promptDismissed || remote.consentGranted,
+        allowedCategories: remote.allowedCategories.toSet(),
+      );
+      await _persistLocal(next);
+    } catch (_) {
+      // Offline or unreachable — keep local state without failing.
+    }
+  }
+
+  Future<void> _persistLocal(CareConsentState next) async {
     state = next;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_kConsentGranted, next.consentGranted);
@@ -91,14 +106,56 @@ class CareConsentNotifier extends Notifier<CareConsentState> {
     );
   }
 
-  Future<void> grantConsent() =>
-      _persist(state.copyWith(consentGranted: true, promptDismissed: true));
+  Future<void> _persistAndPush(CareConsentState next) async {
+    await _persistLocal(next);
+    try {
+      if (ref.read(isOfflineTrackingProvider)) return;
+      final userId = ref.read(currentUserIdProvider);
+      if (userId == null) return;
+      await ref.read(apiServiceProvider).updateCareConsent(
+            consentGranted: next.consentGranted,
+            allowedCategories: next.consentGranted
+                ? next.allowedCategories.toList()
+                : const [],
+          );
+    } catch (e) {
+      debugPrint('Failed to sync Care consent to server: $e');
+    }
+  }
 
-  Future<void> revokeConsent() =>
-      _persist(state.copyWith(consentGranted: false, promptDismissed: true));
+  Future<void> setConsentAndCategories({
+    required bool consentGranted,
+    required Set<String> categories,
+  }) =>
+      _persistAndPush(
+        state.copyWith(
+          consentGranted: consentGranted,
+          promptDismissed: true,
+          allowedCategories: consentGranted ? Set.from(categories) : const {},
+        ),
+      );
 
-  Future<void> dismissPromptWithoutConsent() =>
-      _persist(state.copyWith(consentGranted: false, promptDismissed: true));
+  Future<void> allowAll() => setConsentAndCategories(
+        consentGranted: true,
+        categories: CarePrivacyCategories.all.toSet(),
+      );
+
+  Future<void> grantConsent() => setConsentAndCategories(
+        consentGranted: true,
+        categories: state.allowedCategories,
+      );
+
+  Future<void> revokeConsent() => setConsentAndCategories(
+        consentGranted: false,
+        categories: const {},
+      );
+
+  Future<void> dismissPromptWithoutConsent() => _persistLocal(
+        state.copyWith(
+          consentGranted: false,
+          promptDismissed: true,
+        ),
+      );
 
   Future<void> toggleCategory(String category, bool enabled) async {
     final next = Set<String>.from(state.allowedCategories);
@@ -107,7 +164,7 @@ class CareConsentNotifier extends Notifier<CareConsentState> {
     } else {
       next.remove(category);
     }
-    await _persist(state.copyWith(allowedCategories: next));
+    await _persistAndPush(state.copyWith(allowedCategories: next));
   }
 }
 

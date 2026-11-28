@@ -28,6 +28,27 @@ class CareInteractionRequest {
   }
 }
 
+class CareConsentStatus {
+  final bool consentGranted;
+  final List<String> allowedCategories;
+  final String consentVersion;
+
+  const CareConsentStatus({
+    this.consentGranted = false,
+    this.allowedCategories = const [],
+    this.consentVersion = 'v1',
+  });
+
+  factory CareConsentStatus.fromJson(Map<String, dynamic> json) {
+    final rawCats = json['allowed_categories'] as List<dynamic>? ?? const [];
+    return CareConsentStatus(
+      consentGranted: json['consent_granted'] as bool? ?? false,
+      allowedCategories: rawCats.map((e) => e.toString()).toList(),
+      consentVersion: json['consent_version'] as String? ?? 'v1',
+    );
+  }
+}
+
 class CareInsight {
   final String insightId;
   final String insightType;

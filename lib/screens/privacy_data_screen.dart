@@ -73,7 +73,7 @@ class PrivacyDataScreen extends ConsumerWidget {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      'When enabled and online, selected personal data categories may be processed by MenoMate\u2019s backend and the external AI provider to personalize Care responses. Revoking consent immediately stops sharing personal records.',
+                      'Online Care chat sends the message you type to MenoMate\u2019s backend and the external AI provider. Separately, you control whether saved app records are included. Declining never disables offline tracking, and revoking stops record sharing immediately.',
                       style: TextStyle(
                         fontSize: 12,
                         color: colorScheme.secondary,
@@ -84,7 +84,7 @@ class PrivacyDataScreen extends ConsumerWidget {
                     SwitchListTile.adaptive(
                       contentPadding: EdgeInsets.zero,
                       title: const Text(
-                        'Allow Care AI to use personal history',
+                        'Include selected app records in Care AI',
                         style: TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.w600,
@@ -105,7 +105,7 @@ class PrivacyDataScreen extends ConsumerWidget {
                         Padding(
                           padding: const EdgeInsets.only(bottom: 8),
                           child: Text(
-                            'No categories are selected — Care can still answer general questions, but will not use personal records.',
+                            'Personalization is enabled, but no personal-data categories are selected. Care can still answer general questions.',
                             style: TextStyle(
                               fontSize: 12,
                               color: colorScheme.primary,

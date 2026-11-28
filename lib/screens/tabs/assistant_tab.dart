@@ -308,8 +308,8 @@ class _AssistantTabState extends ConsumerState<AssistantTab> {
                 !ref.watch(careConsentProvider).consentGranted &&
                 !ref.watch(careConsentProvider).promptDismissed)
               _CareConsentBanner(
-                onAllow: () =>
-                    ref.read(careConsentProvider.notifier).grantConsent(),
+                onAllowAll: () =>
+                    ref.read(careConsentProvider.notifier).allowAll(),
                 onDecline: () => ref
                     .read(careConsentProvider.notifier)
                     .dismissPromptWithoutConsent(),
@@ -519,15 +519,17 @@ class _AssistantTabState extends ConsumerState<AssistantTab> {
   }
 
   Future<void> _openConsentSheet() async {
+    final initial = ref.read(careConsentProvider);
+    bool draftGranted = initial.consentGranted;
+    final draftCats = Set<String>.from(initial.allowedCategories);
+
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
       builder: (ctx) {
-        return Consumer(
-          builder: (context, ref, _) {
-            final consent = ref.watch(careConsentProvider);
-            final notifier = ref.read(careConsentProvider.notifier);
+        return StatefulBuilder(
+          builder: (context, setSheetState) {
             final scheme = Theme.of(context).colorScheme;
             return SafeArea(
               child: SingleChildScrollView(
@@ -536,98 +538,159 @@ class _AssistantTabState extends ConsumerState<AssistantTab> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                  const Text(
-                    'Care Personalization & Privacy',
-                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    'Choose whether MenoMate Care may use your personal records. When enabled and online, selected categories may be processed by MenoMate\u2019s backend and the external AI provider. Revoking stops sharing immediately, and general questions still work.',
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: scheme.secondary,
-                      height: 1.35,
+                    const Text(
+                      'Care Personalization & Privacy',
+                      style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
                     ),
-                  ),
-                  const SizedBox(height: 12),
-                  SwitchListTile.adaptive(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text(
-                      'Share personal history with Care AI',
-                      style: TextStyle(fontWeight: FontWeight.w600),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Online Care chat sends the message you type to MenoMate\u2019s backend and the external AI provider to generate a reply. Separately, you control whether your saved app records are included:',
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: scheme.secondary,
+                        height: 1.35,
+                      ),
                     ),
-                    value: consent.consentGranted,
-                    onChanged: (v) {
-                      if (v) {
-                        notifier.grantConsent();
-                      } else {
-                        notifier.revokeConsent();
-                      }
-                    },
-                  ),
-                  if (consent.consentGranted) ...[
-                    const Divider(),
-                    if (consent.allowedCategories.isEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: Text(
-                          'No categories are selected — Care can still answer general questions, but will not use personal records.',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: scheme.primary,
-                            height: 1.35,
+                    const SizedBox(height: 6),
+                    Text(
+                      'Declining record-sharing keeps saved health records out of AI prompts and never disables offline tracking.',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: scheme.secondary,
+                        height: 1.35,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    SwitchListTile.adaptive(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text(
+                        'Include selected app records in Care AI',
+                        style: TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      value: draftGranted,
+                      onChanged: (v) {
+                        setSheetState(() {
+                          draftGranted = v;
+                          if (!v) draftCats.clear();
+                        });
+                      },
+                    ),
+                    if (draftGranted) ...[
+                      const Divider(),
+                      if (draftCats.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Text(
+                            'Personalization is enabled, but no personal-data categories are selected. Care can still answer general questions.',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: scheme.primary,
+                              height: 1.35,
+                            ),
                           ),
                         ),
+                      CheckboxListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('Cycle history'),
+                        subtitle: const Text(
+                          'Period dates, cycle phase, and next-period estimates',
+                        ),
+                        value: draftCats.contains(CarePrivacyCategories.cycles),
+                        onChanged: (v) => setSheetState(() {
+                          if (v == true) {
+                            draftCats.add(CarePrivacyCategories.cycles);
+                          } else {
+                            draftCats.remove(CarePrivacyCategories.cycles);
+                          }
+                        }),
                       ),
-                    CheckboxListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Cycle history & predictions'),
-                      value: consent.allowedCategories.contains(
-                        CarePrivacyCategories.cycles,
+                      CheckboxListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('Daily logs'),
+                        subtitle: const Text(
+                          'Logged symptoms, pain ratings, mood, and flow',
+                        ),
+                        value:
+                            draftCats.contains(CarePrivacyCategories.dailyLogs),
+                        onChanged: (v) => setSheetState(() {
+                          if (v == true) {
+                            draftCats.add(CarePrivacyCategories.dailyLogs);
+                          } else {
+                            draftCats.remove(CarePrivacyCategories.dailyLogs);
+                          }
+                        }),
                       ),
-                      onChanged: (v) => notifier.toggleCategory(
-                        CarePrivacyCategories.cycles,
-                        v ?? false,
+                      CheckboxListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('Device history'),
+                        subtitle: const Text(
+                          'Wearable session status and comfort feedback',
+                        ),
+                        value: draftCats
+                            .contains(CarePrivacyCategories.deviceHistory),
+                        onChanged: (v) => setSheetState(() {
+                          if (v == true) {
+                            draftCats.add(CarePrivacyCategories.deviceHistory);
+                          } else {
+                            draftCats
+                                .remove(CarePrivacyCategories.deviceHistory);
+                          }
+                        }),
                       ),
-                    ),
-                    CheckboxListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Daily symptom & pain logs'),
-                      value: consent.allowedCategories.contains(
-                        CarePrivacyCategories.dailyLogs,
+                      CheckboxListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('Saved Care memories'),
+                        subtitle: const Text(
+                          'Explicit preferences you saved in Care',
+                        ),
+                        value:
+                            draftCats.contains(CarePrivacyCategories.memories),
+                        onChanged: (v) => setSheetState(() {
+                          if (v == true) {
+                            draftCats.add(CarePrivacyCategories.memories);
+                          } else {
+                            draftCats.remove(CarePrivacyCategories.memories);
+                          }
+                        }),
                       ),
-                      onChanged: (v) => notifier.toggleCategory(
-                        CarePrivacyCategories.dailyLogs,
-                        v ?? false,
-                      ),
-                    ),
-                    CheckboxListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Device session history'),
-                      value: consent.allowedCategories.contains(
-                        CarePrivacyCategories.deviceHistory,
-                      ),
-                      onChanged: (v) => notifier.toggleCategory(
-                        CarePrivacyCategories.deviceHistory,
-                        v ?? false,
-                      ),
-                    ),
-                    CheckboxListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Saved Care preferences'),
-                      value: consent.allowedCategories.contains(
-                        CarePrivacyCategories.memories,
-                      ),
-                      onChanged: (v) => notifier.toggleCategory(
-                        CarePrivacyCategories.memories,
-                        v ?? false,
-                      ),
+                    ],
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: () async {
+                              await ref
+                                  .read(careConsentProvider.notifier)
+                                  .allowAll();
+                              if (ctx.mounted) Navigator.of(ctx).pop();
+                            },
+                            child: const Text('Allow all'),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: ElevatedButton(
+                            onPressed: () async {
+                              await ref
+                                  .read(careConsentProvider.notifier)
+                                  .setConsentAndCategories(
+                                    consentGranted: draftGranted,
+                                    categories: draftCats,
+                                  );
+                              if (ctx.mounted) Navigator.of(ctx).pop();
+                            },
+                            child: Text(
+                              draftGranted ? 'Confirm & save' : 'Save (off)',
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
-                ],
+                ),
               ),
-            ),
-          );
+            );
           },
         );
       },
@@ -846,12 +909,12 @@ class _CarePreferencesSheetState extends State<CarePreferencesSheet> {
 }
 
 class _CareConsentBanner extends StatelessWidget {
-  final VoidCallback onAllow;
+  final VoidCallback onAllowAll;
   final VoidCallback onDecline;
   final VoidCallback onConfigure;
 
   const _CareConsentBanner({
-    required this.onAllow,
+    required this.onAllowAll,
     required this.onDecline,
     required this.onConfigure,
   });
@@ -876,7 +939,7 @@ class _CareConsentBanner extends StatelessWidget {
           ),
           const SizedBox(height: 4),
           Text(
-            'Allow Care AI to reference your selected cycle, symptom, and session history. Generic guidance still works if you decline.',
+            'Online chat processes the message you type. Separately, you can allow Care to include selected saved records (cycle, daily logs, device, or memories). Declining never affects offline tracking.',
             style: TextStyle(fontSize: 12, color: scheme.secondary),
           ),
           const SizedBox(height: 8),
@@ -884,12 +947,12 @@ class _CareConsentBanner extends StatelessWidget {
             spacing: 8,
             children: [
               FilledButton.tonal(
-                onPressed: onAllow,
-                child: const Text('Allow'),
-              ),
-              TextButton(
                 onPressed: onConfigure,
                 child: const Text('Choose categories'),
+              ),
+              TextButton(
+                onPressed: onAllowAll,
+                child: const Text('Allow all'),
               ),
               TextButton(
                 onPressed: onDecline,

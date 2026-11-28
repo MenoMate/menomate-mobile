@@ -9,6 +9,7 @@ import 'package:menomate_mobile/models/cycle.dart';
 import 'package:menomate_mobile/models/health_context.dart';
 import 'package:menomate_mobile/models/profile.dart';
 import 'package:menomate_mobile/models/wearable_state.dart';
+import 'package:menomate_mobile/providers/care_consent_provider.dart';
 import 'package:menomate_mobile/providers/cycle_provider.dart';
 import 'package:menomate_mobile/providers/health_providers.dart';
 import 'package:menomate_mobile/providers/offline_mode_provider.dart';
@@ -416,5 +417,12 @@ void main() {
         expect(find.text('No saved Care preferences yet.'), findsOneWidget);
       },
     );
+
+    test('CareConsentState defaults to off with empty categories', () {
+      const state = CareConsentState();
+      expect(state.consentGranted, false);
+      expect(state.allowedCategories, isEmpty);
+      expect(state.promptDismissed, false);
+    });
   });
 }

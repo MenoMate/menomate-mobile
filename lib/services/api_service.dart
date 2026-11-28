@@ -753,4 +753,32 @@ class ApiService {
       throw mapDioException(e);
     }
   }
+
+  Future<CareConsentStatus> fetchCareConsent() async {
+    try {
+      final response = await _dio.get('/api/v1/care/consent');
+      return CareConsentStatus.fromJson(response.data as Map<String, dynamic>);
+    } on DioException catch (e) {
+      throw mapDioException(e);
+    }
+  }
+
+  Future<CareConsentStatus> updateCareConsent({
+    required bool consentGranted,
+    required List<String> allowedCategories,
+  }) async {
+    try {
+      final response = await _dio.put(
+        '/api/v1/care/consent',
+        data: {
+          'consent_granted': consentGranted,
+          'allowed_categories': allowedCategories,
+          'consent_version': 'v1',
+        },
+      );
+      return CareConsentStatus.fromJson(response.data as Map<String, dynamic>);
+    } on DioException catch (e) {
+      throw mapDioException(e);
+    }
+  }
 }
