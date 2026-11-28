@@ -183,7 +183,7 @@ class _AssistantTabState extends ConsumerState<AssistantTab> {
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (ctx) => _CarePreferencesSheet(api: ref.read(apiServiceProvider)),
+      builder: (ctx) => CarePreferencesSheet(api: ref.read(apiServiceProvider)),
     );
   }
 
@@ -635,16 +635,16 @@ class _AssistantTabState extends ConsumerState<AssistantTab> {
   }
 }
 
-class _CarePreferencesSheet extends StatefulWidget {
+class CarePreferencesSheet extends StatefulWidget {
   final ApiService api;
 
-  const _CarePreferencesSheet({required this.api});
+  const CarePreferencesSheet({super.key, required this.api});
 
   @override
-  State<_CarePreferencesSheet> createState() => _CarePreferencesSheetState();
+  State<CarePreferencesSheet> createState() => _CarePreferencesSheetState();
 }
 
-class _CarePreferencesSheetState extends State<_CarePreferencesSheet> {
+class _CarePreferencesSheetState extends State<CarePreferencesSheet> {
   final _keyController = TextEditingController();
   final _valueController = TextEditingController();
   List<CareMemoryItem> _items = [];

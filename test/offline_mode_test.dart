@@ -569,7 +569,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 500));
 
       // Identity first: avatar initial, name once, status, sign out nearby.
-      expect(find.text('PROFILE · Account'), findsOneWidget);
+      expect(find.text('ACCOUNT'), findsOneWidget);
       expect(find.text('A'), findsOneWidget);
       expect(find.text('Ama'), findsOneWidget);
       expect(find.text('Signed in — syncing across devices'), findsOneWidget);
@@ -577,7 +577,7 @@ void main() {
       // Name lives in Profile now — not duplicated as a settings field.
       expect(find.text('Your Name'), findsNothing);
       // Health background & treatments in Settings tab.
-      expect(find.text('HEALTH · Background & treatments'), findsOneWidget);
+      expect(find.text('HEALTH CONTEXT'), findsOneWidget);
       expect(find.text('Health conditions'), findsOneWidget);
       expect(find.text('Medications & treatments'), findsOneWidget);
     });
