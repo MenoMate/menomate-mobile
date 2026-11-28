@@ -14,7 +14,7 @@ void main() {
       expect(resolveCareActionTarget('log_period_start'), CareActionTarget.logger);
       expect(resolveCareActionTarget('open_calendar'), CareActionTarget.historyTab);
       expect(resolveCareActionTarget('open_history'), CareActionTarget.historyTab);
-      expect(resolveCareActionTarget('connect_wearable'), CareActionTarget.homeTab);
+      expect(resolveCareActionTarget('connect_wearable'), CareActionTarget.device);
       expect(resolveCareActionTarget('view_therapy'), CareActionTarget.therapy);
       expect(resolveCareActionTarget('seek_emergency_care'), CareActionTarget.emergencyInfo);
       expect(resolveCareActionTarget('call_doctor'), CareActionTarget.emergencyInfo);
