@@ -44,11 +44,9 @@ class _SettingsTabState extends ConsumerState<SettingsTab> {
     final userId = ref.read(currentUserIdProvider);
     if (userId == null) return;
     try {
-      await ref.read(profileRepositoryProvider).saveProfile(
-            userId,
-            {'units': units},
-            localOnly: ref.read(isOfflineTrackingProvider),
-          );
+      await ref.read(profileRepositoryProvider).saveProfile(userId, {
+        'units': units,
+      }, localOnly: ref.read(isOfflineTrackingProvider));
       refreshAllAppData(ref);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -267,7 +265,11 @@ class _SettingsTabState extends ConsumerState<SettingsTab> {
                             ),
                           ),
                           subtitle: Text(
-                            'Signed in — syncing across devices',
+                            profileAsync.value is PendingSync
+                                ? 'Signed in — local changes pending sync'
+                                : profileAsync.value is Cached
+                                ? 'Signed in — offline or cached'
+                                : 'Signed in',
                             style: TextStyle(
                               fontSize: 12,
                               color: colorScheme.secondary,
@@ -332,8 +334,9 @@ class _SettingsTabState extends ConsumerState<SettingsTab> {
                             SizedBox(
                               width: double.infinity,
                               child: ElevatedButton(
-                                onPressed:
-                                    _isAdopting ? null : _adoptOfflineData,
+                                onPressed: _isAdopting
+                                    ? null
+                                    : _adoptOfflineData,
                                 child: _isAdopting
                                     ? const SizedBox(
                                         height: 18,
@@ -349,8 +352,9 @@ class _SettingsTabState extends ConsumerState<SettingsTab> {
                             SizedBox(
                               width: double.infinity,
                               child: TextButton(
-                                onPressed:
-                                    _isAdopting ? null : _dismissAdoption,
+                                onPressed: _isAdopting
+                                    ? null
+                                    : _dismissAdoption,
                                 child: const Text('Dismiss'),
                               ),
                             ),
@@ -559,8 +563,7 @@ class _SettingsTabState extends ConsumerState<SettingsTab> {
                           Icons.chevron_right,
                           color: colorScheme.secondary,
                         ),
-                        onTap: () =>
-                            context.push('/profile/health/conditions'),
+                        onTap: () => context.push('/profile/health/conditions'),
                       ),
                       Divider(
                         height: 1,
@@ -640,18 +643,15 @@ class _SettingsTabState extends ConsumerState<SettingsTab> {
                     children: [
                       _HelpEntry(
                         title: 'How does syncing work?',
-                        body:
-                            'When signed in, MenoMate saves each entry on this device first, then sends it to your account. If the connection drops, entries wait safely and sync later — nothing is lost.',
+                        body: 'When signed in, MenoMate saves each entry on this device first, then sends it to your account. If the connection drops, entries wait safely and sync later — nothing is lost.',
                       ),
                       _HelpEntry(
                         title: 'About using MenoMate without an account',
-                        body:
-                            'You can track periods, symptoms, and wellness without an account. Everything stays on this device. Sign in later to move it into an account — only ever with your explicit choice.',
+                        body: 'You can track periods, symptoms, and wellness without an account. Everything stays on this device. Sign in later to move it into an account — only ever with your explicit choice.',
                       ),
                       _HelpEntry(
                         title: 'Are predictions certain?',
-                        body:
-                            'No. Dates and phases are estimates based on your logged history and can vary from cycle to cycle. Treat them as context, not a diagnosis — and talk to a clinician you trust if something feels off.',
+                        body: 'No. Dates and phases are estimates based on your logged history and can vary from cycle to cycle. Treat them as context, not a diagnosis — and talk to a clinician you trust if something feels off.',
                       ),
                     ],
                   ),
@@ -746,8 +746,7 @@ class _SettingsTabState extends ConsumerState<SettingsTab> {
   ) {
     return asyncVal.maybeWhen(
       data: (state) {
-        final list =
-            state.dataOrNull?.where((c) => c.isActive).toList() ?? [];
+        final list = state.dataOrNull?.where((c) => c.isActive).toList() ?? [];
         if (list.isEmpty) return 'No conditions added · Tap to add';
         if (list.length == 1) return list.first.displayLabel;
         return '${list.length} active conditions';
@@ -761,8 +760,7 @@ class _SettingsTabState extends ConsumerState<SettingsTab> {
   ) {
     return asyncVal.maybeWhen(
       data: (state) {
-        final list =
-            state.dataOrNull?.where((m) => m.isActive).toList() ?? [];
+        final list = state.dataOrNull?.where((m) => m.isActive).toList() ?? [];
         if (list.isEmpty) return 'No medications added · Tap to add';
         if (list.length == 1) return list.first.name;
         return '${list.length} active medications';

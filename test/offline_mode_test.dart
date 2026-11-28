@@ -572,7 +572,7 @@ void main() {
       expect(find.text('ACCOUNT'), findsOneWidget);
       expect(find.text('A'), findsOneWidget);
       expect(find.text('Ama'), findsOneWidget);
-      expect(find.text('Signed in — syncing across devices'), findsOneWidget);
+      expect(find.text('Signed in'), findsOneWidget);
       expect(find.text('Sign Out'), findsOneWidget);
       // Name lives in Profile now — not duplicated as a settings field.
       expect(find.text('Your Name'), findsNothing);
