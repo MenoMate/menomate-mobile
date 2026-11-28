@@ -10,7 +10,7 @@ import '../../providers/cycle_provider.dart';
 import '../../widgets/offline_banner.dart';
 import '../../widgets/guest_adoption_card.dart';
 import '../../widgets/symptom_logger_card.dart';
-import '../../widgets/device_telemetry_card.dart';
+import '../../widgets/wearable_entry_card.dart';
 import '../../widgets/period_tracker_button.dart';
 import '../../widgets/interactive_cycle_ring.dart';
 import '../../widgets/daily_insight_card.dart';
@@ -392,11 +392,24 @@ class HomeTab extends ConsumerWidget {
                           ),
                         ],
                         const SizedBox(height: 12),
-                        _CompactCycleStatsRow(
-                          avgCycleDays: cycleData.averageCycleLength,
-                          avgPeriodDays: cycleData.averagePeriodLength,
-                          recordedCycles:
-                              ref.watch(cycleListProvider).value?.dataOrNull?.length,
+                        Builder(
+                          builder: (context) {
+                            final profile = profileAsync.value?.dataOrNull;
+                            final usualCycle = profile?.usualCycleDays ??
+                                (cycleData.predictionSource == 'usual_cycle'
+                                    ? cycleData.predictedCycleLength
+                                    : null);
+                            return _CompactCycleStatsRow(
+                              avgCycleDays: cycleData.averageCycleLength,
+                              usualCycleDays: usualCycle,
+                              avgPeriodDays: cycleData.averagePeriodLength,
+                              recordedCycles: ref
+                                  .watch(cycleListProvider)
+                                  .value
+                                  ?.dataOrNull
+                                  ?.length,
+                            );
+                          },
                         ),
                         const SizedBox(height: 12),
 
@@ -482,7 +495,7 @@ class HomeTab extends ConsumerWidget {
                 ),
               ),
               const SizedBox(height: 12),
-              const DeviceTelemetryCard(),
+              const WearableEntryCard(),
 
               const SizedBox(height: 32),
             ],
@@ -495,11 +508,13 @@ class HomeTab extends ConsumerWidget {
 
 class _CompactCycleStatsRow extends StatelessWidget {
   final int? avgCycleDays;
+  final int? usualCycleDays;
   final int? avgPeriodDays;
   final int? recordedCycles;
 
   const _CompactCycleStatsRow({
     required this.avgCycleDays,
+    this.usualCycleDays,
     required this.avgPeriodDays,
     required this.recordedCycles,
   });
@@ -507,12 +522,18 @@ class _CompactCycleStatsRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final String cycleLabel =
+        avgCycleDays != null || usualCycleDays == null
+            ? 'Avg cycle'
+            : 'Usual cycle';
+    final int? cycleValue = avgCycleDays ?? usualCycleDays;
+
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceEvenly,
       children: [
         _stat(
-          'Avg cycle',
-          avgCycleDays != null ? '${avgCycleDays}d' : '—',
+          cycleLabel,
+          cycleValue != null ? '${cycleValue}d' : '—',
           colorScheme,
         ),
         _stat(
@@ -521,7 +542,7 @@ class _CompactCycleStatsRow extends StatelessWidget {
           colorScheme,
         ),
         _stat(
-          'Cycles',
+          'Recorded periods',
           recordedCycles != null ? '$recordedCycles' : '—',
           colorScheme,
         ),

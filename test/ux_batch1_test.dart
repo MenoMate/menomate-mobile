@@ -14,7 +14,7 @@ import 'package:menomate_mobile/screens/tabs/assistant_tab.dart';
 import 'package:menomate_mobile/screens/tabs/history_tab.dart';
 import 'package:menomate_mobile/screens/tabs/home_tab.dart';
 import 'package:menomate_mobile/widgets/daily_insight_card.dart';
-import 'package:menomate_mobile/widgets/device_telemetry_card.dart';
+import 'package:menomate_mobile/widgets/wearable_entry_card.dart';
 import 'package:table_calendar/table_calendar.dart';
 
 class _FixedProfileNotifier extends ProfileNotifier {
@@ -95,7 +95,7 @@ void main() {
     );
 
     expect(find.byType(FloatingActionButton), findsNothing);
-    expect(find.byType(DeviceTelemetryCard), findsOneWidget);
+    expect(find.byType(WearableEntryCard), findsOneWidget);
     // Period logging (the lawful Home action) is untouched.
     expect(find.text('Log Period Ended Today'), findsOneWidget);
   });

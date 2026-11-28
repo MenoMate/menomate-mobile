@@ -213,47 +213,79 @@ class _PeriodTrackerButtonState extends ConsumerState<PeriodTrackerButton> {
       children: [
         SizedBox(
           width: double.infinity,
-          child: ElevatedButton.icon(
-            onPressed: _isLoading ? null : _togglePeriod,
-            icon: _isLoading
-                ? SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: widget.isOngoing
-                          ? Theme.of(context).colorScheme.onPrimaryContainer
-                          : Theme.of(context).colorScheme.onPrimary,
-                    ),
-                  )
-                : Icon(
-                    widget.isOngoing
-                        ? Icons.stop_circle_rounded
-                        : Icons.water_drop_rounded,
+          child: widget.isOngoing
+              ? ElevatedButton.icon(
+                  onPressed: _isLoading ? null : _togglePeriod,
+                  icon: _isLoading
+                      ? SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Theme.of(context)
+                                .colorScheme
+                                .onPrimaryContainer,
+                          ),
+                        )
+                      : const Icon(Icons.stop_circle_rounded),
+                  label: const Text(
+                    'Log Period Ended Today',
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
                   ),
-            label: Text(
-              widget.isOngoing
-                  ? 'Log Period Ended Today'
-                  : 'Log Period Started Today',
-              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
-            ),
-            style: ElevatedButton.styleFrom(
-              // Period action: menstrual rose carries the meaning. Ongoing
-              // (stop) state rests on the soft container; starting a log
-              // keeps full primary emphasis as the key Home action.
-              backgroundColor: widget.isOngoing
-                  ? Theme.of(context).colorScheme.primaryContainer
-                  : Theme.of(context).colorScheme.primary,
-              foregroundColor: widget.isOngoing
-                  ? Theme.of(context).colorScheme.onPrimaryContainer
-                  : Theme.of(context).colorScheme.onPrimary,
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
-              ),
-              elevation: 0,
-            ),
-          ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor:
+                        Theme.of(context).colorScheme.primaryContainer,
+                    foregroundColor:
+                        Theme.of(context).colorScheme.onPrimaryContainer,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 14,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    elevation: 0,
+                  ),
+                )
+              : OutlinedButton.icon(
+                  onPressed: _isLoading ? null : _togglePeriod,
+                  icon: _isLoading
+                      ? SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Theme.of(context).colorScheme.primary,
+                          ),
+                        )
+                      : Icon(
+                          Icons.water_drop_outlined,
+                          color: Theme.of(context).colorScheme.primary,
+                        ),
+                  label: Text(
+                    'Log Period Started Today',
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    side: BorderSide(
+                      color: Theme.of(context)
+                          .colorScheme
+                          .primary
+                          .withValues(alpha: 0.65),
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 13,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                ),
         ),
         if (widget.isOngoing && widget.ongoingStart != null)
           TextButton(

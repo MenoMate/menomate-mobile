@@ -17,8 +17,8 @@ class SyncStatusChip extends StatelessWidget {
     final label = switch (state) {
       Cached(fetchedAt: final at) =>
         'Saved on this device · updated ${DateFormat('MMM d').format(at)}',
-      PendingSync() => 'Sync pending',
-      ConflictState() => 'Needs review',
+      PendingSync() => 'Saved locally, waiting to sync',
+      ConflictState() => 'Sync failed, retry available',
       _ => null,
     };
     if (label == null) return const SizedBox.shrink();

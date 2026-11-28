@@ -215,7 +215,7 @@ void main() {
         );
 
         expect(find.text('Day 3'), findsOneWidget);
-        expect(find.textContaining('Menstrual'), findsAtLeastNWidgets(2));
+        expect(find.textContaining('Menstrual'), findsOneWidget);
         expect(find.text('Return to Day 3'), findsNothing);
 
         // Tap + button to explore Day 4
@@ -232,7 +232,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Day 14'), findsOneWidget);
-        expect(find.textContaining('Est. Ovulation'), findsAtLeastNWidgets(2));
+        expect(find.textContaining('Est. Ovulation'), findsOneWidget);
 
         // Return to Day 3
         await tester.tap(find.text('Return to Day 3'));

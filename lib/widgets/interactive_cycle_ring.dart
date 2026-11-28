@@ -240,49 +240,6 @@ class _InteractiveCycleRingState extends State<InteractiveCycleRing> {
                 visualDensity: VisualDensity.compact,
               ),
             ),
-          if (maxDay >= 20 && maxDay <= 45) ...[
-            const SizedBox(height: 6),
-            Wrap(
-              spacing: 12,
-              runSpacing: 4,
-              alignment: WrapAlignment.center,
-              children: [
-                for (final entry in const [
-                  ('menstrual', 'Menstrual'),
-                  ('follicular', 'Follicular'),
-                  ('ovulation', 'Est. Ovulation'),
-                  ('luteal', 'Luteal'),
-                ])
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        width: 8,
-                        height: 8,
-                        decoration: BoxDecoration(
-                          color: MenoMateTheme.ringPhaseColor(
-                            isDark: isDark,
-                            phase: entry.$1,
-                          ),
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                      const SizedBox(width: 4),
-                      Text(
-                        entry.$2,
-                        style: TextStyle(
-                          fontSize: 10,
-                          color: colorScheme.secondary,
-                          fontWeight: displayPhase == entry.$1
-                              ? FontWeight.w700
-                              : FontWeight.w400,
-                        ),
-                      ),
-                    ],
-                  ),
-              ],
-            ),
-          ],
         ],
       ],
     );
@@ -341,14 +298,17 @@ class CycleRingPainter extends CustomPainter {
       ];
       for (final seg in segments) {
         if (seg.$2 < seg.$1) continue;
-        final startAngle = -pi / 2 + 2 * pi * ((seg.$1 - 1) / cycleLength);
-        final sweep = 2 * pi * ((seg.$2 - seg.$1 + 1) / cycleLength);
+        const gap = 0.03;
+        final rawSweep = 2 * pi * ((seg.$2 - seg.$1 + 1) / cycleLength);
+        final startAngle =
+            -pi / 2 + 2 * pi * ((seg.$1 - 1) / cycleLength) + gap / 2;
+        final sweep = max(0.02, rawSweep - gap);
         final segColor = MenoMateTheme.ringPhaseColor(
           isDark: isDark,
           phase: seg.$3,
         );
         final segPaint = Paint()
-          ..color = segColor.withValues(alpha: 0.28)
+          ..color = segColor.withValues(alpha: 0.38)
           ..style = PaintingStyle.stroke
           ..strokeWidth = strokeWidth
           ..strokeCap = StrokeCap.butt;
