@@ -11,7 +11,9 @@ import '../providers/onboarding_status_provider.dart';
 import '../providers/profile_provider.dart';
 import '../screens/auth_screen.dart';
 import '../screens/aging_context_screen.dart';
+import '../screens/cycle_baseline_screen.dart';
 import '../screens/device_screen.dart';
+import '../screens/privacy_data_screen.dart';
 import '../screens/calendar_day_detail_screen.dart';
 import '../screens/calendar_screen.dart';
 import '../screens/fertility_log_screen.dart';
@@ -258,6 +260,14 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/settings/notifications',
         builder: (context, state) => const NotificationSettingsScreen(),
+      ),
+      GoRoute(
+        path: '/settings/cycle-baseline',
+        builder: (context, state) => const CycleBaselineScreen(),
+      ),
+      GoRoute(
+        path: '/settings/privacy',
+        builder: (context, state) => const PrivacyDataScreen(),
       ),
       GoRoute(
         path: '/device',
