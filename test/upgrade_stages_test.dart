@@ -17,6 +17,7 @@ import 'package:menomate_mobile/providers/care_session_provider.dart';
 import 'package:menomate_mobile/providers/cycle_provider.dart';
 import 'package:menomate_mobile/providers/data_providers.dart';
 import 'package:menomate_mobile/providers/notification_provider.dart';
+import 'package:menomate_mobile/screens/notification_settings_screen.dart';
 import 'package:menomate_mobile/services/api_service.dart';
 import 'package:menomate_mobile/services/notification_service.dart';
 import 'package:menomate_mobile/widgets/interactive_cycle_ring.dart';
@@ -47,6 +48,7 @@ class _ScheduledCall {
 
 class _FakeNotificationScheduler implements NotificationScheduler {
   bool permissionResult = true;
+  bool exactTiming = true;
   bool initialized = false;
   void Function(String? payload)? onTapCallback;
   final List<_ScheduledCall> scheduled = [];
@@ -64,7 +66,10 @@ class _FakeNotificationScheduler implements NotificationScheduler {
   Future<bool> requestPermission() async => permissionResult;
 
   @override
-  Future<bool> canScheduleExactAlarms() async => true;
+  Future<bool?> notificationsEnabled() async => permissionResult;
+
+  @override
+  Future<bool> canScheduleExactAlarms() async => exactTiming;
 
   @override
   Future<bool> requestExactAlarmsPermission() async => true;
@@ -173,6 +178,38 @@ class _FixedTimeNotificationService extends NotificationService {
 }
 
 void main() {
+  testWidgets('reminder settings reflect blocked and inexact delivery',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({'notif_daily_enabled': true});
+    final scheduler = _FakeNotificationScheduler()
+      ..permissionResult = false
+      ..exactTiming = false;
+    final service = _FixedTimeNotificationService(scheduler, DateTime.utc(2026, 11, 30));
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        currentUserIdProvider.overrideWithValue(null),
+        currentCycleProvider.overrideWith((ref) async => const NoData<CurrentCycleResponse?>()),
+        notificationServiceProvider.overrideWithValue(service),
+      ],
+      child: const MaterialApp(home: NotificationSettingsScreen()),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('Notifications are off'), findsOneWidget);
+    expect(find.text('Scheduled on this device'), findsNothing);
+    expect(find.textContaining('test notification', findRichText: true), findsNothing);
+
+    scheduler.permissionResult = true;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(find.text('Notifications are off'), findsNothing);
+    expect(find.text('Reminders may arrive late'), findsOneWidget);
+    expect(find.text('Allow exact timing'), findsOneWidget);
+    expect(find.text('Scheduled on this device'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+
   test(
     'a backdated log keeps today’s check-in while today’s log postpones it',
     () async {

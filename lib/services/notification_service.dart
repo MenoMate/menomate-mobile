@@ -70,6 +70,7 @@ class NotificationPreferences {
 abstract class NotificationScheduler {
   Future<bool> initialize(void Function(String? payload) onTap);
   Future<bool> requestPermission();
+  Future<bool?> notificationsEnabled();
   Future<bool> canScheduleExactAlarms();
   Future<bool> requestExactAlarmsPermission();
   Future<List<int>> pendingNotificationIds();
@@ -151,6 +152,20 @@ class FlutterLocalNotificationsScheduler implements NotificationScheduler {
       granted = granted && (result ?? false);
     }
     return granted;
+  }
+
+  @override
+  Future<bool?> notificationsEnabled() async {
+    try {
+      final android = _plugin.resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin>();
+      if (android != null) return await android.areNotificationsEnabled();
+      final ios = _plugin.resolvePlatformSpecificImplementation<
+          IOSFlutterLocalNotificationsPlugin>();
+      return (await ios?.checkPermissions())?.isEnabled;
+    } catch (_) {
+      return null;
+    }
   }
 
   @override
@@ -384,6 +399,8 @@ class NotificationService {
   }
 
   Future<bool> requestPermission() => _scheduler.requestPermission();
+
+  Future<bool?> notificationsEnabled() => _scheduler.notificationsEnabled();
 
   Future<bool> canScheduleExactAlarms() => _scheduler.canScheduleExactAlarms();
 
