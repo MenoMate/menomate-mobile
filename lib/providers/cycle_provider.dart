@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -7,6 +9,7 @@ import '../data/app_database.dart' show OfflineAdoptionCounts;
 import '../data/sync_policy.dart';
 import '../models/cycle.dart';
 import '../models/summary.dart';
+import 'care_consent_provider.dart';
 import 'care_session_provider.dart';
 import 'data_providers.dart';
 import 'health_providers.dart';
@@ -183,6 +186,7 @@ Future<void> syncAllPending(Ref ref) async {
     // without the explicit, consented adoption in Settings.
     final userId = ref.read(authUserIdProvider);
     if (userId == null) return;
+    unawaited(ref.read(careConsentProvider.notifier).syncFromServer());
     final cycleRepo = ref.read(cycleRepositoryProvider);
     final logRepo = ref.read(dailyLogRepositoryProvider);
     final profileRepo = ref.read(profileRepositoryProvider);

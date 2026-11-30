@@ -114,12 +114,13 @@ class _AssistantTabState extends ConsumerState<AssistantTab> {
       ref.read(careSessionProvider.notifier).addUserTurn(text, topic: topic);
       final api = ref.read(apiServiceProvider);
       final consent = ref.read(careConsentProvider);
+      final canPersonalize = consent.consentGranted && !consent.syncPending;
       final request = buildCareRequest(
         text: text,
         intent: topic,
         priorTurns: priorTurns,
-        consentGranted: consent.consentGranted,
-        allowedCategories: consent.consentGranted
+        consentGranted: canPersonalize,
+        allowedCategories: canPersonalize
             ? consent.allowedCategories.toList()
             : null,
       );
@@ -316,6 +317,11 @@ class _AssistantTabState extends ConsumerState<AssistantTab> {
                     .read(careConsentProvider.notifier)
                     .dismissPromptWithoutConsent(),
                 onConfigure: _openConsentSheet,
+              ),
+            if (ref.watch(careConsentProvider).syncPending)
+              const Padding(
+                padding: EdgeInsets.all(8),
+                child: Text('Care privacy change pending server sync.'),
               ),
             // Conversation or Empty State
             Expanded(

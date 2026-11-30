@@ -73,7 +73,7 @@ class PrivacyDataScreen extends ConsumerWidget {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      'Online Care chat sends the message you type to MenoMate\u2019s backend and the external AI provider. Separately, you control whether saved app records are included. Declining never disables offline tracking, and revoking stops record sharing immediately.',
+                      'Online Care chat sends the message you type to MenoMate\u2019s backend and the external AI provider. Separately, you control whether saved app records are included. Turning sharing off stops this app from requesting saved records for AI. The account setting syncs when you are online.',
                       style: TextStyle(
                         fontSize: 12,
                         color: colorScheme.secondary,
@@ -99,6 +99,8 @@ class PrivacyDataScreen extends ConsumerWidget {
                         }
                       },
                     ),
+                    if (consent.syncPending)
+                      const Text('Care privacy change pending server sync.'),
                     if (consent.consentGranted) ...[
                       const Divider(),
                       if (consent.allowedCategories.isEmpty)
@@ -116,8 +118,9 @@ class PrivacyDataScreen extends ConsumerWidget {
                       CheckboxListTile(
                         contentPadding: EdgeInsets.zero,
                         title: const Text('Cycle history & predictions'),
-                        value: consent.allowedCategories
-                            .contains(CarePrivacyCategories.cycles),
+                        value: consent.allowedCategories.contains(
+                          CarePrivacyCategories.cycles,
+                        ),
                         onChanged: (v) => notifier.toggleCategory(
                           CarePrivacyCategories.cycles,
                           v ?? false,
@@ -126,8 +129,9 @@ class PrivacyDataScreen extends ConsumerWidget {
                       CheckboxListTile(
                         contentPadding: EdgeInsets.zero,
                         title: const Text('Daily symptom & pain logs'),
-                        value: consent.allowedCategories
-                            .contains(CarePrivacyCategories.dailyLogs),
+                        value: consent.allowedCategories.contains(
+                          CarePrivacyCategories.dailyLogs,
+                        ),
                         onChanged: (v) => notifier.toggleCategory(
                           CarePrivacyCategories.dailyLogs,
                           v ?? false,
@@ -136,8 +140,9 @@ class PrivacyDataScreen extends ConsumerWidget {
                       CheckboxListTile(
                         contentPadding: EdgeInsets.zero,
                         title: const Text('Device session history'),
-                        value: consent.allowedCategories
-                            .contains(CarePrivacyCategories.deviceHistory),
+                        value: consent.allowedCategories.contains(
+                          CarePrivacyCategories.deviceHistory,
+                        ),
                         onChanged: (v) => notifier.toggleCategory(
                           CarePrivacyCategories.deviceHistory,
                           v ?? false,
@@ -146,8 +151,9 @@ class PrivacyDataScreen extends ConsumerWidget {
                       CheckboxListTile(
                         contentPadding: EdgeInsets.zero,
                         title: const Text('Saved Care preferences'),
-                        value: consent.allowedCategories
-                            .contains(CarePrivacyCategories.memories),
+                        value: consent.allowedCategories.contains(
+                          CarePrivacyCategories.memories,
+                        ),
                         onChanged: (v) => notifier.toggleCategory(
                           CarePrivacyCategories.memories,
                           v ?? false,
