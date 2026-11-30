@@ -23,11 +23,19 @@ bool isRecordedPeriodDate(
 }) {
   if (cycles == null || cycles.isEmpty) return false;
   final today = todayIso ?? DateFormat('yyyy-MM-dd').format(DateTime.now());
+  String? latestStart;
+  for (final cycle in cycles) {
+    final start = toIsoDate(cycle.periodStart);
+    if (start.compareTo(today) <= 0 &&
+        (latestStart == null || start.compareTo(latestStart) > 0)) {
+      latestStart = start;
+    }
+  }
   for (final c in cycles) {
     final start = toIsoDate(c.periodStart);
     final end = c.periodEnd != null
         ? toIsoDate(c.periodEnd!)
-        : (start.compareTo(today) <= 0 ? today : start);
+        : (start == latestStart ? today : start);
     if (isoDate.compareTo(start) >= 0 && isoDate.compareTo(end) <= 0) {
       return true;
     }
@@ -69,7 +77,6 @@ class _SymptomLoggerScreenState extends ConsumerState<SymptomLoggerScreen> {
   String? _flow;
   String? _discharge;
   bool _cycleDetailsExpanded = false;
-  bool _cycleDetailsToggledByUser = false;
 
   /// Selected symptom ids (canonical backend ids) + per-symptom severity.
   /// Severity defaults to 0 (present, unrated) until the stepper moves.
@@ -153,13 +160,7 @@ class _SymptomLoggerScreenState extends ConsumerState<SymptomLoggerScreen> {
           );
         _notesController.text = log.notes ?? '';
       }
-      final recordedPeriod = isRecordedPeriodDate(
-        _dateString,
-        ref.read(cycleListProvider).value?.dataOrNull,
-      );
-      if (!_cycleDetailsToggledByUser) {
-        _cycleDetailsExpanded = recordedPeriod || _flow != null;
-      }
+      _cycleDetailsExpanded = _flow != null;
       _isLoading = false;
     });
   }
@@ -286,9 +287,6 @@ class _SymptomLoggerScreenState extends ConsumerState<SymptomLoggerScreen> {
         : MenoMateTheme.sakuraPrimaryDark;
     final recordedCycles = ref.watch(cycleListProvider).value?.dataOrNull;
     final isRecordedPeriod = isRecordedPeriodDate(_dateString, recordedCycles);
-    final cycleDetailsOpen = _cycleDetailsToggledByUser
-        ? _cycleDetailsExpanded
-        : (_cycleDetailsExpanded || isRecordedPeriod || _flow != null);
 
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
@@ -440,14 +438,17 @@ class _SymptomLoggerScreenState extends ConsumerState<SymptomLoggerScreen> {
             ),
             const SizedBox(height: 20),
 
-            _buildCycleDetailsCard(
-              context: context,
-              colorScheme: colorScheme,
-              cycleAccent: cycleAccent,
-              selectedFill: selectedFill,
-              isExpanded: cycleDetailsOpen,
-              isRecordedPeriod: isRecordedPeriod,
-            ),
+            if (isRecordedPeriod) ...[
+              _buildGroupLabel('Cycle details (optional)', context),
+              const SizedBox(height: 12),
+              _buildCycleFields(context, cycleAccent, selectedFill),
+            ] else
+              _buildCycleDetailsCard(
+                context: context,
+                colorScheme: colorScheme,
+                cycleAccent: cycleAccent,
+                selectedFill: selectedFill,
+              ),
             const SizedBox(height: 20),
 
             _buildGroupLabel('Optional', context),
@@ -499,8 +500,6 @@ class _SymptomLoggerScreenState extends ConsumerState<SymptomLoggerScreen> {
     required ColorScheme colorScheme,
     required Color cycleAccent,
     required Color selectedFill,
-    required bool isExpanded,
-    required bool isRecordedPeriod,
   }) {
     final summaryParts = <String>[
       if (_flow != null) 'Flow: ${_capitalize(_flow!)}',
@@ -509,9 +508,8 @@ class _SymptomLoggerScreenState extends ConsumerState<SymptomLoggerScreen> {
     ];
     final subtitle = summaryParts.isNotEmpty
         ? summaryParts.join(' · ')
-        : isRecordedPeriod
-        ? 'Recorded period day · Flow & discharge'
         : 'Optional · Flow & discharge';
+    final isExpanded = _cycleDetailsExpanded;
 
     return Material(
       color: colorScheme.surface,
@@ -527,10 +525,7 @@ class _SymptomLoggerScreenState extends ConsumerState<SymptomLoggerScreen> {
             button: true,
             expanded: isExpanded,
             child: InkWell(
-              onTap: () => setState(() {
-                _cycleDetailsToggledByUser = true;
-                _cycleDetailsExpanded = !isExpanded;
-              }),
+              onTap: () => setState(() => _cycleDetailsExpanded = !isExpanded),
               child: Padding(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 16,
@@ -580,51 +575,62 @@ class _SymptomLoggerScreenState extends ConsumerState<SymptomLoggerScreen> {
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Divider(
                     height: 1,
                     color: colorScheme.outline.withValues(alpha: 0.6),
                   ),
                   const SizedBox(height: 14),
-                  _buildFieldLabel(
-                    context,
-                    Icons.water_drop_outlined,
-                    'Menstrual flow',
-                    cycleAccent,
-                  ),
-                  const SizedBox(height: 8),
-                  _buildChipWrap<String>(
-                    values: _flowOptions,
-                    isSelected: (v) => v == _flow,
-                    // Tapping the selected option deselects it; tapping another
-                    // moves the single selection. Never multi-select.
-                    onTap: (v) => setState(() => _flow = _flow == v ? null : v),
-                    labelOf: _capitalize,
-                    selectedFill: selectedFill,
-                  ),
-                  const SizedBox(height: 16),
-                  _buildFieldLabel(
-                    context,
-                    Icons.opacity_outlined,
-                    'Discharge',
-                    cycleAccent,
-                  ),
-                  const SizedBox(height: 8),
-                  _buildChipWrap<DischargeOption>(
-                    values: kDischargeOptions,
-                    isSelected: (d) => d.id == _discharge,
-                    onTap: (d) => setState(
-                      () => _discharge = _discharge == d.id ? null : d.id,
-                    ),
-                    labelOf: (d) => d.label,
-                    selectedFill: selectedFill,
-                  ),
+                  _buildCycleFields(context, cycleAccent, selectedFill),
                 ],
               ),
             ),
         ],
       ),
+    );
+  }
+
+  Widget _buildCycleFields(
+    BuildContext context,
+    Color cycleAccent,
+    Color selectedFill,
+  ) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildFieldLabel(
+          context,
+          Icons.water_drop_outlined,
+          'Menstrual flow',
+          cycleAccent,
+        ),
+        const SizedBox(height: 8),
+        _buildChipWrap<String>(
+          values: _flowOptions,
+          isSelected: (v) => v == _flow,
+          // Tapping the selected option deselects it; tapping another
+          // moves the single selection. Never multi-select.
+          onTap: (v) => setState(() => _flow = _flow == v ? null : v),
+          labelOf: _capitalize,
+          selectedFill: selectedFill,
+        ),
+        const SizedBox(height: 16),
+        _buildFieldLabel(
+          context,
+          Icons.opacity_outlined,
+          'Discharge',
+          cycleAccent,
+        ),
+        const SizedBox(height: 8),
+        _buildChipWrap<DischargeOption>(
+          values: kDischargeOptions,
+          isSelected: (d) => d.id == _discharge,
+          onTap: (d) =>
+              setState(() => _discharge = _discharge == d.id ? null : d.id),
+          labelOf: (d) => d.label,
+          selectedFill: selectedFill,
+        ),
+      ],
     );
   }
 

@@ -22,6 +22,31 @@ class _QuietProfileNotifier extends ProfileNotifier {
 }
 
 void main() {
+  test('only the latest open period extends past its recorded start', () {
+    final today = DateTime(2026, 11, 30);
+    CycleResponse start(int id, String date) => CycleResponse(
+      id: id,
+      userId: 'u1',
+      periodStart: DateTime.parse(date),
+      createdAt: today,
+      updatedAt: today,
+    );
+    final cycles = [start(2, '2026-11-28'), start(1, '2026-10-31')];
+
+    expect(
+      isRecordedPeriodDate('2026-10-31', cycles, todayIso: '2026-11-30'),
+      isTrue,
+    );
+    expect(
+      isRecordedPeriodDate('2026-11-12', cycles, todayIso: '2026-11-30'),
+      isFalse,
+    );
+    expect(
+      isRecordedPeriodDate('2026-11-30', cycles, todayIso: '2026-11-30'),
+      isTrue,
+    );
+  });
+
   group('Daily Wellness UI pass — synthetic fixtures', () {
     testWidgets(
       'no history: wellbeing appears first and Cycle details is collapsed yet accessible on any date',
@@ -80,12 +105,22 @@ void main() {
     );
 
     testWidgets(
-      'recorded period day auto-opens Cycle details even when phase estimate is luteal',
+      'editing a recorded past period day shows optional fields inline',
       (tester) async {
         final db = AppDatabase.memory();
         addTearDown(db.close);
         final api = FakeApiService();
         final now = DateTime.now();
+        const date = '2026-11-12';
+        await db
+            .into(db.localDailyLogs)
+            .insert(
+              LocalDailyLogsCompanion.insert(
+                userId: 'u1',
+                logDate: date,
+                pain: const Value(3),
+              ),
+            );
 
         await tester.pumpWidget(
           ProviderScope(
@@ -121,17 +156,29 @@ void main() {
             ],
             child: MaterialApp(
               theme: MenoMateTheme.starryNightTheme,
-              home: const SymptomLoggerScreen(initialDate: '2026-11-12'),
+              home: const SymptomLoggerScreen(initialDate: date),
             ),
           ),
         );
         await tester.pumpAndSettle();
 
-        expect(
-          find.text('Recorded period day · Flow & discharge'),
-          findsOneWidget,
-        );
+        expect(find.textContaining('editing saved log'), findsOneWidget);
+        expect(find.text('Cycle details'), findsNothing);
         expect(find.text('Menstrual flow'), findsOneWidget);
+        expect(find.text('Discharge'), findsOneWidget);
+        expect(
+          tester.getTopLeft(find.text('WELLBEING')).dy,
+          lessThan(tester.getTopLeft(find.text('Menstrual flow')).dy),
+        );
+
+        final save = find.widgetWithText(ElevatedButton, 'Save Log');
+        await tester.ensureVisible(save);
+        await tester.tap(save);
+        await tester.pumpAndSettle();
+        final saved = await db.select(db.localDailyLogs).getSingle();
+        expect(saved.pain, 3);
+        expect(saved.flow, isNull);
+        expect(saved.discharge, isNull);
       },
     );
 
