@@ -1,7 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:menomate_mobile/data/app_database.dart';
 import 'package:menomate_mobile/data/repositories/cycle_repository.dart';
-import 'package:menomate_mobile/data/sync_policy.dart';
 import 'package:menomate_mobile/models/cycle.dart';
 
 import 'offline_fake_api.dart';
@@ -31,9 +30,9 @@ void main() {
       final repo = CycleRepository(db, api);
       const user = 'user-a';
 
-      final history = await repo.loadHistory(user);
-      expect(history.dataOrNull!.averageCycleLength, 28);
+      await repo.loadHistory(user);
       final cached = await db.select(db.predictionCache).getSingle();
+      expect(cached.averageCycleLength, 28);
       expect(cached.predictedCycleLength, 32);
       expect(cached.predictedNextPeriod, '2026-12-18');
       expect(cached.predictionConfidence, 'moderate');

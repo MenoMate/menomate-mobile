@@ -330,7 +330,12 @@ class HomeTab extends ConsumerWidget {
                                   currentDay: currentDay,
                                   cycleLength: cycleLength,
                                   periodLength:
-                                      cycleData.averagePeriodLength ?? 5,
+                                      cycleData.averagePeriodLength ??
+                                      profileAsync
+                                          .value
+                                          ?.dataOrNull
+                                          ?.usualPeriodDays ??
+                                      5,
                                   onPhaseInfoTap: () =>
                                       showPhaseInfoSheet(context),
                                 ),

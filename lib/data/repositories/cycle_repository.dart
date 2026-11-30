@@ -64,6 +64,46 @@ class CycleRepository {
     return DateTime.now();
   }
 
+  /// Descriptive statistics from recorded dates, including locally saved rows.
+  /// The backend remains authoritative for forecasts.
+  ({double? cycle, double? period}) _observedAverages(List<LocalCycle> rows) {
+    final today = todayIso();
+    String? previousStart;
+    var cycleDays = 0;
+    var cycleCount = 0;
+    var periodDays = 0;
+    var periodCount = 0;
+    for (final row in rows) {
+      if (row.periodStart.compareTo(today) > 0) break;
+      if (previousStart != null) {
+        final days = isoDayDifference(previousStart, row.periodStart);
+        if (days >= 15 && days <= 90) {
+          cycleDays += days;
+          cycleCount++;
+        }
+      }
+      previousStart = row.periodStart;
+      final end = row.periodEnd;
+      if (end != null &&
+          end.compareTo(row.periodStart) >= 0 &&
+          end.compareTo(today) <= 0) {
+        periodDays += isoDayDifference(row.periodStart, end) + 1;
+        periodCount++;
+      }
+    }
+    return (
+      cycle: cycleCount == 0 ? null : cycleDays / cycleCount,
+      period: periodCount == 0 ? null : periodDays / periodCount,
+    );
+  }
+
+  int? _roundObservedAverage(double? average) {
+    if (average == null) return null;
+    final lower = average.floor();
+    // Match Python's round() at half-day ties.
+    return average - lower == 0.5 && lower.isEven ? lower : average.round();
+  }
+
   /// Assembles the current-cycle view from local rows + verbatim cache.
   CurrentCycleResponse? _assembleCurrent(
     List<LocalCycle> rows,
@@ -105,12 +145,11 @@ class CycleRepository {
         predictionStatus: 'user_logged',
         predictionConfidence: 'None',
         predictionSource: 'user_logged',
-        averageCycleLength: cache?.averageCycleLength?.round(),
-        averagePeriodLength: cache?.averagePeriodLength?.round(),
       );
     }
 
     final active = ongoing ?? observed.last;
+    final averages = _observedAverages(rows);
     // Display-only date arithmetic: Day N from the locally stored start.
     // Never used for prediction, phase, confidence, or predicted dates.
     final cycleDay = isoDayDifference(active.periodStart, today) + 1;
@@ -152,8 +191,8 @@ class CycleRepository {
       predictionStatus: predStatus,
       predictionConfidence: cache?.predictionConfidence ?? 'None',
       predictionSource: null,
-      averageCycleLength: cache?.averageCycleLength?.round(),
-      averagePeriodLength: cache?.averagePeriodLength?.round(),
+      averageCycleLength: _roundObservedAverage(averages.cycle),
+      averagePeriodLength: _roundObservedAverage(averages.period),
     );
   }
 
@@ -176,10 +215,8 @@ class CycleRepository {
     ];
   }
 
-  HistorySummaryResponse _assembleHistory(
-    List<LocalCycle> rows,
-    PredictionCacheData? cache,
-  ) {
+  HistorySummaryResponse _assembleHistory(List<LocalCycle> rows) {
+    final averages = _observedAverages(rows);
     final asc = rows.toList();
     final entries = <HistoryPeriodEntry>[];
     for (var i = 0; i < asc.length; i++) {
@@ -204,8 +241,8 @@ class CycleRepository {
     }
     return HistorySummaryResponse(
       totalPeriodsLogged: rows.length,
-      averageCycleLength: cache?.averageCycleLength,
-      averagePeriodLength: cache?.averagePeriodLength,
+      averageCycleLength: averages.cycle,
+      averagePeriodLength: averages.period,
       cycleVariabilityStdDev: null,
       history: entries.reversed.toList(),
       symptomFrequencies: const {},
@@ -353,7 +390,7 @@ class CycleRepository {
     if (rows.isEmpty && cache == null) {
       return const NoData();
     }
-    final view = _assembleHistory(rows, cache);
+    final view = _assembleHistory(rows);
     if (_hasConflict(rows)) {
       return ConflictState(view, 'One entry needs review.');
     }
@@ -431,14 +468,12 @@ class CycleRepository {
         rows = await _localRows(userId);
         final current = await api.fetchCurrentCycle();
         await _storePredictionCache(userId, current);
-        cache = await _cache(userId);
         // History averages ride on the shared cache row.
         if (history.averageCycleLength != null ||
             history.averagePeriodLength != null) {
           await _storeHistoryAverages(userId, history);
-          cache = await _cache(userId);
         }
-        return Fresh(_assembleHistory(rows, cache));
+        return Fresh(_assembleHistory(rows));
       } on NetworkUnavailable catch (e) {
         return Unavailable(e.message);
       } on ServerError catch (e) {
@@ -452,7 +487,7 @@ class CycleRepository {
     final ok = await _refreshFromRemote(userId);
     rows = await _localRows(userId);
     cache = await _cache(userId);
-    final view = _assembleHistory(rows, cache);
+    final view = _assembleHistory(rows);
     if (!ok) {
       if (_hasConflict(rows)) {
         return ConflictState(view, 'One entry needs review.');
