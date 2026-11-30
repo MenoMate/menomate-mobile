@@ -3,14 +3,37 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
+import '../data/app_database.dart' show toIsoDate;
 import '../data/sync_policy.dart';
 import '../core/theme.dart';
+import '../models/cycle.dart';
 import '../models/daily_log.dart';
 import '../providers/cycle_provider.dart';
 import '../providers/data_providers.dart';
 import '../providers/notification_provider.dart';
 import '../providers/offline_mode_provider.dart';
 import '../widgets/offline_banner.dart';
+
+/// Returns true when [isoDate] falls inside a recorded period in [cycles].
+/// Uses recorded cycle history only — phase estimates are never consulted.
+bool isRecordedPeriodDate(
+  String isoDate,
+  List<CycleResponse>? cycles, {
+  String? todayIso,
+}) {
+  if (cycles == null || cycles.isEmpty) return false;
+  final today = todayIso ?? DateFormat('yyyy-MM-dd').format(DateTime.now());
+  for (final c in cycles) {
+    final start = toIsoDate(c.periodStart);
+    final end = c.periodEnd != null
+        ? toIsoDate(c.periodEnd!)
+        : (start.compareTo(today) <= 0 ? today : start);
+    if (isoDate.compareTo(start) >= 0 && isoDate.compareTo(end) <= 0) {
+      return true;
+    }
+  }
+  return false;
+}
 
 class SymptomLoggerScreen extends ConsumerStatefulWidget {
   /// ISO `yyyy-MM-dd` date this logger edits. Defaults to today.
@@ -45,6 +68,8 @@ class _SymptomLoggerScreenState extends ConsumerState<SymptomLoggerScreen> {
   /// Single-select, nullable. Tapping the selected option deselects it.
   String? _flow;
   String? _discharge;
+  bool _cycleDetailsExpanded = false;
+  bool _cycleDetailsToggledByUser = false;
 
   /// Selected symptom ids (canonical backend ids) + per-symptom severity.
   /// Severity defaults to 0 (present, unrated) until the stepper moves.
@@ -127,6 +152,13 @@ class _SymptomLoggerScreenState extends ConsumerState<SymptomLoggerScreen> {
             log.symptoms.map((s) => MapEntry(s.symptomType, s.severity)),
           );
         _notesController.text = log.notes ?? '';
+      }
+      final recordedPeriod = isRecordedPeriodDate(
+        _dateString,
+        ref.read(cycleListProvider).value?.dataOrNull,
+      );
+      if (!_cycleDetailsToggledByUser) {
+        _cycleDetailsExpanded = recordedPeriod || _flow != null;
       }
       _isLoading = false;
     });
@@ -252,6 +284,11 @@ class _SymptomLoggerScreenState extends ConsumerState<SymptomLoggerScreen> {
     final cycleAccent = isDark
         ? MenoMateTheme.starryPrimary
         : MenoMateTheme.sakuraPrimaryDark;
+    final recordedCycles = ref.watch(cycleListProvider).value?.dataOrNull;
+    final isRecordedPeriod = isRecordedPeriodDate(_dateString, recordedCycles);
+    final cycleDetailsOpen = _cycleDetailsToggledByUser
+        ? _cycleDetailsExpanded
+        : (_cycleDetailsExpanded || isRecordedPeriod || _flow != null);
 
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
@@ -308,42 +345,6 @@ class _SymptomLoggerScreenState extends ConsumerState<SymptomLoggerScreen> {
               ],
             ),
             const SizedBox(height: 16),
-
-            _buildGroupLabel('Cycle', context),
-            const SizedBox(height: 12),
-            _buildFieldLabel(
-              context,
-              Icons.water_drop_outlined,
-              'Menstrual flow',
-              cycleAccent,
-            ),
-            const SizedBox(height: 8),
-            _buildChipWrap<String>(
-              values: _flowOptions,
-              isSelected: (v) => v == _flow,
-              // Tapping the selected option deselects it; tapping another
-              // moves the single selection. Never multi-select.
-              onTap: (v) => setState(() => _flow = _flow == v ? null : v),
-              labelOf: _capitalize,
-              selectedFill: selectedFill,
-            ),
-            const SizedBox(height: 16),
-            _buildFieldLabel(
-              context,
-              Icons.opacity_outlined,
-              'Discharge',
-              cycleAccent,
-            ),
-            const SizedBox(height: 8),
-            _buildChipWrap<DischargeOption>(
-              values: kDischargeOptions,
-              isSelected: (d) => d.id == _discharge,
-              onTap: (d) =>
-                  setState(() => _discharge = _discharge == d.id ? null : d.id),
-              labelOf: (d) => d.label,
-              selectedFill: selectedFill,
-            ),
-            const SizedBox(height: 20),
 
             _buildGroupLabel('Wellbeing', context),
             const SizedBox(height: 12),
@@ -439,6 +440,16 @@ class _SymptomLoggerScreenState extends ConsumerState<SymptomLoggerScreen> {
             ),
             const SizedBox(height: 20),
 
+            _buildCycleDetailsCard(
+              context: context,
+              colorScheme: colorScheme,
+              cycleAccent: cycleAccent,
+              selectedFill: selectedFill,
+              isExpanded: cycleDetailsOpen,
+              isRecordedPeriod: isRecordedPeriod,
+            ),
+            const SizedBox(height: 20),
+
             _buildGroupLabel('Optional', context),
             const SizedBox(height: 12),
             _buildFieldLabel(context, Icons.edit_note_outlined, 'Notes', null),
@@ -479,6 +490,140 @@ class _SymptomLoggerScreenState extends ConsumerState<SymptomLoggerScreen> {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildCycleDetailsCard({
+    required BuildContext context,
+    required ColorScheme colorScheme,
+    required Color cycleAccent,
+    required Color selectedFill,
+    required bool isExpanded,
+    required bool isRecordedPeriod,
+  }) {
+    final summaryParts = <String>[
+      if (_flow != null) 'Flow: ${_capitalize(_flow!)}',
+      if (_discharge != null)
+        'Discharge: ${kDischargeOptions.firstWhere((d) => d.id == _discharge, orElse: () => DischargeOption(_discharge!, _capitalize(_discharge!))).label}',
+    ];
+    final subtitle = summaryParts.isNotEmpty
+        ? summaryParts.join(' · ')
+        : isRecordedPeriod
+        ? 'Recorded period day · Flow & discharge'
+        : 'Optional · Flow & discharge';
+
+    return Material(
+      color: colorScheme.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(color: colorScheme.outline),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Semantics(
+            button: true,
+            expanded: isExpanded,
+            child: InkWell(
+              onTap: () => setState(() {
+                _cycleDetailsToggledByUser = true;
+                _cycleDetailsExpanded = !isExpanded;
+              }),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 14,
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.water_drop_outlined,
+                      size: 20,
+                      color: cycleAccent,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Cycle details',
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                              color: colorScheme.onSurface,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            subtitle,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: colorScheme.secondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Icon(
+                      isExpanded ? Icons.expand_less : Icons.expand_more,
+                      color: colorScheme.secondary,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          if (isExpanded)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Divider(
+                    height: 1,
+                    color: colorScheme.outline.withValues(alpha: 0.6),
+                  ),
+                  const SizedBox(height: 14),
+                  _buildFieldLabel(
+                    context,
+                    Icons.water_drop_outlined,
+                    'Menstrual flow',
+                    cycleAccent,
+                  ),
+                  const SizedBox(height: 8),
+                  _buildChipWrap<String>(
+                    values: _flowOptions,
+                    isSelected: (v) => v == _flow,
+                    // Tapping the selected option deselects it; tapping another
+                    // moves the single selection. Never multi-select.
+                    onTap: (v) => setState(() => _flow = _flow == v ? null : v),
+                    labelOf: _capitalize,
+                    selectedFill: selectedFill,
+                  ),
+                  const SizedBox(height: 16),
+                  _buildFieldLabel(
+                    context,
+                    Icons.opacity_outlined,
+                    'Discharge',
+                    cycleAccent,
+                  ),
+                  const SizedBox(height: 8),
+                  _buildChipWrap<DischargeOption>(
+                    values: kDischargeOptions,
+                    isSelected: (d) => d.id == _discharge,
+                    onTap: (d) => setState(
+                      () => _discharge = _discharge == d.id ? null : d.id,
+                    ),
+                    labelOf: (d) => d.label,
+                    selectedFill: selectedFill,
+                  ),
+                ],
+              ),
+            ),
+        ],
       ),
     );
   }

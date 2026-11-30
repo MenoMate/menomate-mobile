@@ -638,6 +638,10 @@ void main() {
       tester,
     ) async {
       await pumpLogger(tester);
+      await tester.ensureVisible(find.text('Cycle details'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cycle details'));
+      await tester.pumpAndSettle();
       // 'Light' labels both the Flow and Discharge options; the Flow
       // section precedes Discharge, so .first is the flow chip.
       await tester.ensureVisible(find.text('Light').first);

@@ -38,8 +38,9 @@ void _tallViewport(WidgetTester tester) {
 /// Riverpod infers the override list type from the parameter context.
 void main() {
   // Create -> explicit message + saved values remain visible in edit mode.
-  testWidgets('create daily log saves, announces, and retains saved values',
-      (tester) async {
+  testWidgets('create daily log saves, announces, and retains saved values', (
+    tester,
+  ) async {
     final db = AppDatabase.memory();
     final api = FakeApiService();
     addTearDown(db.close);
@@ -57,8 +58,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.textContaining('new log'), findsOneWidget);
-    await tester.enterText(
-        find.byType(TextField).first, 'mild headache');
+    await tester.enterText(find.byType(TextField).first, 'mild headache');
     _tallViewport(tester);
     await tester.pump();
     // The structured-logging sections made the form taller: scroll the
@@ -81,12 +81,15 @@ void main() {
   });
 
   // Existing log opens in a clearly indicated edit mode.
-  testWidgets('existing daily log opens as an edit, not a blank form',
-      (tester) async {
+  testWidgets('existing daily log opens as an edit, not a blank form', (
+    tester,
+  ) async {
     final db = AppDatabase.memory();
     final api = FakeApiService();
     addTearDown(db.close);
-    await db.into(db.localDailyLogs).insert(
+    await db
+        .into(db.localDailyLogs)
+        .insert(
           LocalDailyLogsCompanion.insert(
             userId: _userId,
             logDate: _todayIso(),
@@ -114,8 +117,9 @@ void main() {
   });
 
   // Offline save says where the data went and shows not-synced state.
-  testWidgets('offline save reports on-device storage with not-synced state',
-      (tester) async {
+  testWidgets('offline save reports on-device storage with not-synced state', (
+    tester,
+  ) async {
     final db = AppDatabase.memory();
     final api = FakeApiService()..offline = true;
     addTearDown(db.close);
@@ -145,94 +149,103 @@ void main() {
   });
 
   for (final offline in [false, true]) {
-    testWidgets('past log clears fields and double-save converges (offline: $offline)',
-        (tester) async {
-      final db = AppDatabase.memory();
-      final api = FakeApiService()..offline = offline;
-      addTearDown(db.close);
-      final now = DateTime.now();
-      final date = toIsoDate(DateTime(now.year, now.month, now.day - 2));
-      tester.view.physicalSize = const Size(320, 720);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
+    testWidgets(
+      'past log clears fields and double-save converges (offline: $offline)',
+      (tester) async {
+        final db = AppDatabase.memory();
+        final api = FakeApiService()..offline = offline;
+        addTearDown(db.close);
+        final now = DateTime.now();
+        final date = toIsoDate(DateTime(now.year, now.month, now.day - 2));
+        tester.view.physicalSize = const Size(320, 720);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
 
-      Future<void> open() async {
-        await tester.pumpWidget(const SizedBox());
-        await tester.pumpWidget(ProviderScope(
-          overrides: [
-            appDatabaseProvider.overrideWithValue(db),
-            apiServiceProvider.overrideWithValue(api),
-            currentUserIdProvider.overrideWithValue(_userId),
-            isOfflineTrackingProvider.overrideWithValue(offline),
-          ],
-          child: MaterialApp(
-            theme: offline ? MenoMateTheme.starryNightTheme : MenoMateTheme.sakuraTheme,
-            builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(1.45)),
-              child: child!,
+        Future<void> open() async {
+          await tester.pumpWidget(const SizedBox());
+          await tester.pumpWidget(
+            ProviderScope(
+              overrides: [
+                appDatabaseProvider.overrideWithValue(db),
+                apiServiceProvider.overrideWithValue(api),
+                currentUserIdProvider.overrideWithValue(_userId),
+                isOfflineTrackingProvider.overrideWithValue(offline),
+              ],
+              child: MaterialApp(
+                theme: offline
+                    ? MenoMateTheme.starryNightTheme
+                    : MenoMateTheme.sakuraTheme,
+                builder: (context, child) => MediaQuery(
+                  data: MediaQuery.of(context)
+                      .copyWith(textScaler: const TextScaler.linear(1.45)),
+                  child: child!,
+                ),
+                home: SymptomLoggerScreen(initialDate: date),
+              ),
             ),
-            home: SymptomLoggerScreen(initialDate: date),
-          ),
-        ));
-        await tester.pumpAndSettle();
-      }
+          );
+          await tester.pumpAndSettle();
+        }
 
-      Future<void> tapText(String text) async {
-        final target = find.text(text);
-        await tester.ensureVisible(target);
-        await tester.tap(target);
-        await tester.pumpAndSettle();
-      }
+        Future<void> tapText(String text) async {
+          final target = find.text(text);
+          await tester.ensureVisible(target);
+          await tester.tap(target);
+          await tester.pumpAndSettle();
+        }
 
-      Future<void> saveTwice() async {
-        final button = find.widgetWithText(ElevatedButton, 'Save Log');
-        await tester.ensureVisible(button);
-        final save = tester.widget<ElevatedButton>(button).onPressed!;
-        save();
-        save();
-        await tester.pumpAndSettle();
-      }
+        Future<void> saveTwice() async {
+          final button = find.widgetWithText(ElevatedButton, 'Save Log');
+          await tester.ensureVisible(button);
+          final save = tester.widget<ElevatedButton>(button).onPressed!;
+          save();
+          save();
+          await tester.pumpAndSettle();
+        }
 
-      await open();
-      expect(find.textContaining('new log'), findsOneWidget);
-      await tapText('Light');
-      await tapText('Watery');
-      await tapText('Log no pain');
-      await saveTwice();
-      if (offline) {
-        expect(find.text('On this device'), findsOneWidget);
-        expect(find.text('Saved locally, waiting to sync'), findsNothing);
-      }
-      final created = await db.select(db.localDailyLogs).getSingle();
-      expect(created.logDate, date);
-      expect(created.pain, 0);
-      expect(created.flow, 'light');
-      expect(created.discharge, 'watery');
-      if (!offline) expect(api.upsertLogCalls, 1);
+        await open();
+        expect(find.textContaining('new log'), findsOneWidget);
+        await tapText('Cycle details');
+        await tapText('Light');
+        await tapText('Watery');
+        await tapText('Log no pain');
+        await saveTwice();
+        if (offline) {
+          expect(find.text('On this device'), findsOneWidget);
+          expect(find.text('Saved locally, waiting to sync'), findsNothing);
+        }
+        final created = await db.select(db.localDailyLogs).getSingle();
+        expect(created.logDate, date);
+        expect(created.pain, 0);
+        expect(created.flow, 'light');
+        expect(created.discharge, 'watery');
+        if (!offline) expect(api.upsertLogCalls, 1);
 
-      await open();
-      expect(find.textContaining('editing saved log'), findsOneWidget);
-      expect(find.text('0 · No pain'), findsOneWidget);
-      await tapText('Light');
-      await tapText('Watery');
-      await tapText('Clear pain');
-      await saveTwice();
-      final edited = await db.select(db.localDailyLogs).getSingle();
-      expect(edited.id, created.id);
-      expect(edited.flow, isNull);
-      expect(edited.discharge, isNull);
-      expect(edited.pain, isNull);
-      if (!offline) expect(api.upsertLogCalls, 2);
-      await open();
-      expect(find.text('Not logged'), findsOneWidget);
-      expect(find.text('Clear pain'), findsNothing);
-    });
+        await open();
+        expect(find.textContaining('editing saved log'), findsOneWidget);
+        expect(find.text('0 · No pain'), findsOneWidget);
+        await tapText('Light');
+        await tapText('Watery');
+        await tapText('Clear pain');
+        await saveTwice();
+        final edited = await db.select(db.localDailyLogs).getSingle();
+        expect(edited.id, created.id);
+        expect(edited.flow, isNull);
+        expect(edited.discharge, isNull);
+        expect(edited.pain, isNull);
+        if (!offline) expect(api.upsertLogCalls, 2);
+        await open();
+        expect(find.text('Not logged'), findsOneWidget);
+        expect(find.text('Clear pain'), findsNothing);
+      },
+    );
   }
 
   // History selected-day card navigates to the logger for that date.
-  testWidgets('history day offers a path to view/edit the daily log',
-      (tester) async {
+  testWidgets('history day offers a path to view/edit the daily log', (
+    tester,
+  ) async {
     final db = AppDatabase.memory();
     final api = FakeApiService();
     addTearDown(db.close);
@@ -266,8 +279,7 @@ void main() {
           path: '/logger',
           builder: (_, state) {
             pushedDate = state.uri.queryParameters['date'];
-            return Text('logger:$pushedDate',
-                textDirection: TextDirection.ltr);
+            return Text('logger:$pushedDate', textDirection: TextDirection.ltr);
           },
         ),
       ],
@@ -279,12 +291,13 @@ void main() {
           appDatabaseProvider.overrideWithValue(db),
           apiServiceProvider.overrideWith((ref) => api),
           currentUserIdProvider.overrideWithValue(_userId),
-          historySummaryProvider
-              .overrideWith((ref) => Future.value(historyState)),
-          cycleListProvider
-              .overrideWith((ref) => Future.value(cyclesState)),
-          currentCycleProvider
-              .overrideWith((ref) => Future.value(currentState)),
+          historySummaryProvider.overrideWith(
+            (ref) => Future.value(historyState),
+          ),
+          cycleListProvider.overrideWith((ref) => Future.value(cyclesState)),
+          currentCycleProvider.overrideWith(
+            (ref) => Future.value(currentState),
+          ),
         ],
         child: MaterialApp.router(routerConfig: router),
       ),
