@@ -519,7 +519,7 @@ void main() {
         priorTurns: const [],
       );
       expect(unconsented.toJson()['consent_granted'], false);
-      expect(unconsented.toJson().containsKey('allowed_categories'), false);
+      expect(unconsented.toJson()['allowed_categories'], isEmpty);
 
       final consented = buildCareRequest(
         text: 'Summarize my patterns',
