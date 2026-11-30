@@ -471,22 +471,13 @@ class CycleRepository {
     String userId,
     HistorySummaryResponse history,
   ) async {
-    final existing = await _cache(userId);
-    await db
-        .into(db.predictionCache)
-        .insertOnConflictUpdate(
-          PredictionCacheCompanion.insert(
-            userId: userId,
-            phase: Value(existing?.phase),
-            predictedNextPeriod: Value(existing?.predictedNextPeriod),
-            daysUntilNextPeriod: Value(existing?.daysUntilNextPeriod),
-            predictionStatus: Value(existing?.predictionStatus),
-            predictionConfidence: Value(existing?.predictionConfidence),
-            averageCycleLength: Value(history.averageCycleLength),
-            averagePeriodLength: Value(history.averagePeriodLength),
-            fetchedAt: Value(existing?.fetchedAt ?? DateTime.now()),
-          ),
-        );
+    await db.into(db.predictionCache).insertOnConflictUpdate(
+      PredictionCacheCompanion.insert(
+        userId: userId,
+        averageCycleLength: Value(history.averageCycleLength),
+        averagePeriodLength: Value(history.averagePeriodLength),
+      ),
+    );
   }
 
   Future<DataState<List<CycleResponse>>> loadCycles(String userId) async {
