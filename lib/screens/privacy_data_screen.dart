@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../providers/care_consent_provider.dart';
 import '../providers/offline_mode_provider.dart';
+import '../widgets/care_sharing_choices.dart';
 
 class PrivacyDataScreen extends ConsumerWidget {
   const PrivacyDataScreen({super.key});
@@ -10,8 +10,6 @@ class PrivacyDataScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colorScheme = Theme.of(context).colorScheme;
-    final consent = ref.watch(careConsentProvider);
-    final notifier = ref.read(careConsentProvider.notifier);
     final offline = ref.watch(isOfflineTrackingProvider);
 
     return Scaffold(
@@ -83,87 +81,7 @@ class PrivacyDataScreen extends ConsumerWidget {
                         ),
                       ),
                       const SizedBox(height: 8),
-                      SwitchListTile.adaptive(
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text(
-                          'Include selected app records in Care AI',
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        value: consent.consentGranted,
-                        onChanged: (v) {
-                          if (v) {
-                            notifier.grantConsent();
-                          } else {
-                            notifier.revokeConsent();
-                          }
-                        },
-                      ),
-                      if (consent.syncPending)
-                        const Text(
-                          'Saved-record sharing is paused until your privacy change syncs.',
-                        ),
-                      if (consent.consentGranted) ...[
-                        const Divider(),
-                        if (consent.allowedCategories.isEmpty)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 8),
-                            child: Text(
-                              'Personalization is enabled, but no personal-data categories are selected. Care can still answer general questions.',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: colorScheme.primary,
-                                height: 1.35,
-                              ),
-                            ),
-                          ),
-                        CheckboxListTile(
-                          contentPadding: EdgeInsets.zero,
-                          title: const Text('Cycle history & predictions'),
-                          value: consent.allowedCategories.contains(
-                            CarePrivacyCategories.cycles,
-                          ),
-                          onChanged: (v) => notifier.toggleCategory(
-                            CarePrivacyCategories.cycles,
-                            v ?? false,
-                          ),
-                        ),
-                        CheckboxListTile(
-                          contentPadding: EdgeInsets.zero,
-                          title: const Text('Daily symptom & pain logs'),
-                          value: consent.allowedCategories.contains(
-                            CarePrivacyCategories.dailyLogs,
-                          ),
-                          onChanged: (v) => notifier.toggleCategory(
-                            CarePrivacyCategories.dailyLogs,
-                            v ?? false,
-                          ),
-                        ),
-                        CheckboxListTile(
-                          contentPadding: EdgeInsets.zero,
-                          title: const Text('Device session history'),
-                          value: consent.allowedCategories.contains(
-                            CarePrivacyCategories.deviceHistory,
-                          ),
-                          onChanged: (v) => notifier.toggleCategory(
-                            CarePrivacyCategories.deviceHistory,
-                            v ?? false,
-                          ),
-                        ),
-                        CheckboxListTile(
-                          contentPadding: EdgeInsets.zero,
-                          title: const Text('Saved Care preferences'),
-                          value: consent.allowedCategories.contains(
-                            CarePrivacyCategories.memories,
-                          ),
-                          onChanged: (v) => notifier.toggleCategory(
-                            CarePrivacyCategories.memories,
-                            v ?? false,
-                          ),
-                        ),
-                      ],
+                      const CareSharingChoices(),
                     ],
                   ),
                 ),

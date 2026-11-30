@@ -131,6 +131,26 @@ void main() {
     },
   );
 
+  test('legacy stored true with no categories restores as off', () async {
+    SharedPreferences.setMockInitialValues({
+      'care_consent_v2.test-account':
+          '{"granted":true,"dismissed":true,"pending":false,"categories":[]}',
+    });
+    final api = _ConsentApi()..holdFetch = Completer<void>();
+    final container = _container(api);
+    addTearDown(container.dispose);
+    final notifier = container.read(careConsentProvider.notifier);
+    await api.fetched.future;
+
+    expect(container.read(careConsentProvider).promptDismissed, isTrue);
+    expect(container.read(careConsentProvider).consentGranted, isFalse);
+    expect(container.read(careConsentProvider).canShareSavedRecords, isFalse);
+
+    api.holdFetch!.complete();
+    await notifier.syncFromServer();
+    expect(container.read(careConsentProvider).canShareSavedRecords, isTrue);
+  });
+
   test('reconnect retries revocation while tracking sync is busy', () async {
     final api = _ConsentApi()..holdRevocation = Completer<void>();
     final db = AppDatabase.memory();
@@ -212,7 +232,10 @@ void main() {
     final notifier = container.read(careConsentProvider.notifier);
     await api.fetched.future;
     await notifier.syncFromServer();
-    await notifier.allowAll();
+    await notifier.setConsentAndCategories(
+      consentGranted: true,
+      categories: {CarePrivacyCategories.cycles},
+    );
     await api.grantStarted.future;
 
     await notifier.revokeConsent();

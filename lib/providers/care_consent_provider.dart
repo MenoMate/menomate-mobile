@@ -13,23 +13,25 @@ class CarePrivacyCategories {
   static const String dailyLogs = 'daily_logs';
   static const String deviceHistory = 'device_history';
   static const String memories = 'memories';
-
-  static const List<String> all = [cycles, dailyLogs, deviceHistory, memories];
 }
 
 @immutable
 class CareConsentState {
-  final bool consentGranted;
+  final bool _consentGranted;
   final bool promptDismissed;
   final bool syncPending;
   final Set<String> allowedCategories;
 
   const CareConsentState({
-    this.consentGranted = false,
+    this._consentGranted = false,
     this.promptDismissed = false,
     this.syncPending = false,
     this.allowedCategories = const {},
   });
+
+  bool get consentGranted => _consentGranted && allowedCategories.isNotEmpty;
+
+  bool get canShareSavedRecords => consentGranted && !syncPending;
 
   CareConsentState copyWith({
     bool? consentGranted,
@@ -146,10 +148,11 @@ class CareConsentNotifier extends Notifier<CareConsentState> {
               !setEquals(categories, snapshot.allowedCategories))) {
         return;
       }
+      final granted = remote.consentGranted && categories.isNotEmpty;
       final confirmed = CareConsentState(
-        consentGranted: remote.consentGranted,
-        promptDismissed: snapshot.promptDismissed || remote.consentGranted,
-        allowedCategories: remote.consentGranted ? categories : const {},
+        consentGranted: granted,
+        promptDismissed: snapshot.promptDismissed || granted,
+        allowedCategories: granted ? categories : const {},
       );
       await _persist(userId, confirmed);
       if (_isCurrent(userId, revision)) state = confirmed;
@@ -164,13 +167,12 @@ class CareConsentNotifier extends Notifier<CareConsentState> {
   }) async {
     final userId = _userId;
     if (userId == null) return;
+    final granted = consentGranted && categories.isNotEmpty;
     final next = CareConsentState(
-      consentGranted: consentGranted,
+      consentGranted: granted,
       promptDismissed: true,
       syncPending: true,
-      allowedCategories: consentGranted
-          ? Set.unmodifiable(categories)
-          : const {},
+      allowedCategories: granted ? Set.unmodifiable(categories) : const {},
     );
     ++_revision;
     _loaded = true;
@@ -182,33 +184,10 @@ class CareConsentNotifier extends Notifier<CareConsentState> {
     }
   }
 
-  Future<void> allowAll() => setConsentAndCategories(
-    consentGranted: true,
-    categories: CarePrivacyCategories.all.toSet(),
-  );
-
-  Future<void> grantConsent() => setConsentAndCategories(
-    consentGranted: true,
-    categories: state.allowedCategories,
-  );
-
   Future<void> revokeConsent() =>
       setConsentAndCategories(consentGranted: false, categories: const {});
 
   Future<void> dismissPromptWithoutConsent() => revokeConsent();
-
-  Future<void> toggleCategory(String category, bool enabled) async {
-    final categories = Set<String>.from(state.allowedCategories);
-    if (enabled) {
-      categories.add(category);
-    } else {
-      categories.remove(category);
-    }
-    await setConsentAndCategories(
-      consentGranted: state.consentGranted,
-      categories: categories,
-    );
-  }
 }
 
 final careConsentProvider =
