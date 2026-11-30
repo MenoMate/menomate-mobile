@@ -58,11 +58,10 @@ class InsightsTab extends ConsumerWidget {
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
             children: [
               _buildSectionHeader('My patterns', colorScheme),
-              const _CycleTrendsCard(),
-              const SizedBox(height: 12),
-              const _MyPatternsDetailsCard(),
+              const _LeadInsightCard(),
               const SizedBox(height: 12),
               const _SymptomPatternsCard(),
+              const _PatternDetailsCard(),
               const _ServerCareInsightsCard(),
               const SizedBox(height: 20),
               _buildSectionHeader('Understand your cycle', colorScheme),
@@ -163,17 +162,77 @@ class _PhaseCard extends ConsumerWidget {
   }
 }
 
-/// Cycle trends from the user's own logged cycles: a count plus a small
-/// bar chart of recent period lengths. Observed data only — no estimates,
-/// no averages presented as predictions, no chart when there is nothing
-/// to chart. A short data-quality note appears while history is thin.
-class _CycleTrendsCard extends ConsumerWidget {
-  const _CycleTrendsCard();
+/// Lead observation or concise tracking summary from local cycles & logs.
+class _LeadInsightCard extends ConsumerWidget {
+  const _LeadInsightCard();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colorScheme = Theme.of(context).colorScheme;
     final cyclesAsync = ref.watch(cycleListProvider);
+    final patternAsync = ref.watch(localPatternSummaryProvider);
+    final freqsAsync = ref.watch(symptomFrequencyProvider);
+
+    final cycles = cyclesAsync.value?.dataOrNull ?? const [];
+    final p = patternAsync.value;
+    final freqs = freqsAsync.value;
+
+    if ((cyclesAsync.isLoading || patternAsync.isLoading) &&
+        cycles.isEmpty &&
+        p == null) {
+      return Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: colorScheme.surface,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: colorScheme.outline),
+        ),
+        child: const Center(
+          child: Padding(
+            padding: EdgeInsets.all(12),
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+        ),
+      );
+    }
+
+    final hasAnyHistory =
+        cycles.isNotEmpty ||
+        (p != null && p.loggedDays > 0) ||
+        (freqs != null && freqs.isNotEmpty);
+
+    late final String title;
+    late final String body;
+
+    if (!hasAnyHistory) {
+      title = 'No cycles or daily logs yet';
+      body = 'Log your period starts and daily check-ins to surface cycle and symptom patterns here.';
+    } else if (p?.cycleComparison != null &&
+        p!.cycleComparison!.currentPainAvg != null &&
+        p.cycleComparison!.previousPainAvg != null) {
+      final c = p.cycleComparison!;
+      title = 'Cycle pain comparison (Days 1\u2013${c.currentDay})';
+      body =
+          'Avg pain is ${c.currentPainAvg}/10 this cycle (${c.currentPainCount}/${c.currentLogCount} logs) vs ${c.previousPainAvg}/10 last cycle (${c.previousPainCount}/${c.previousLogCount} logs).';
+    } else if (p != null &&
+        p.symptomStats.isNotEmpty &&
+        p.symptomStats.first.count >= 2) {
+      final top = p.symptomStats.first;
+      final sev = top.avgSeverity != null
+          ? ' (avg severity ${top.avgSeverity!.toStringAsFixed(1)}/5)'
+          : '';
+      title = '${_symptomLabel(top.symptom)} logged on ${top.count} days';
+      body = 'Most frequent symptom in the last ${p.windowDays} days$sev.';
+    } else if (p != null && p.cycleLengthSeries.length >= 2) {
+      title = '${cycles.length} logged period starts';
+      body =
+          'Observed cycle lengths: ${p.cycleLengthSeries.map((e) => '${e.days}d').join(', ')}.';
+    } else {
+      final loggedDays = p?.loggedDays ?? 0;
+      title = 'Tracking summary';
+      body =
+          '${cycles.length} ${cycles.length == 1 ? 'period start' : 'period starts'} · $loggedDays daily ${loggedDays == 1 ? 'entry' : 'entries'} in the last ${p?.windowDays ?? 90} days.';
+    }
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -182,103 +241,37 @@ class _CycleTrendsCard extends ConsumerWidget {
         borderRadius: BorderRadius.circular(18),
         border: Border.all(color: colorScheme.outline),
       ),
-      child: cyclesAsync.when(
-        data: (state) {
-          final cycles = state.dataOrNull ?? [];
-          if (cycles.isEmpty) {
-            return Text(
-              'Log periods to see your cycle trends here.',
-              style: TextStyle(
-                fontSize: 13,
-                color: colorScheme.secondary,
-                height: 1.4,
-              ),
-            );
-          }
-          final pattern = ref.watch(localPatternSummaryProvider).value;
-          final cycleSeries = pattern?.cycleLengthSeries ?? const [];
-          final periodSeries = pattern?.periodDurationSeries ?? const [];
-          String shortDate(String iso) {
-            final dt = DateTime.tryParse(iso);
-            return dt != null ? DateFormat('M/d').format(dt) : iso;
-          }
-
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'You\u2019ve logged ${cycles.length} ${cycles.length == 1 ? 'period start' : 'period starts'} in your history.',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                  color: colorScheme.onSurface,
-                ),
-              ),
-              if (cycleSeries.isNotEmpty) ...[
-                const SizedBox(height: 12),
-                Text(
-                  'Latest ${cycleSeries.length} observed cycle lengths (days, start to start)',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: colorScheme.onSurface,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                _TrendChart(
-                  height: 98,
-                  values: [for (final e in cycleSeries) e.days],
-                  subLabels: [
-                    for (final e in cycleSeries) shortDate(e.startDate),
-                  ],
-                  barColor: colorScheme.tertiary,
-                  labelColor: colorScheme.secondary,
-                ),
-              ] else ...[
-                const SizedBox(height: 8),
-                Text(
-                  'Two period starts are needed to measure a cycle length.',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: colorScheme.secondary,
-                    height: 1.35,
-                  ),
-                ),
-              ],
-              if (periodSeries.isNotEmpty) ...[
-                const SizedBox(height: 12),
-                Text(
-                  'Latest ${periodSeries.length} recorded period durations (days)',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: colorScheme.onSurface,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                _TrendChart(
-                  height: 98,
-                  values: [for (final e in periodSeries) e.days],
-                  subLabels: [
-                    for (final e in periodSeries) shortDate(e.startDate),
-                  ],
-                  barColor: colorScheme.primary,
-                  labelColor: colorScheme.secondary,
-                ),
-              ],
-            ],
-          );
-        },
-        loading: () => const Center(
-          child: Padding(
-            padding: EdgeInsets.all(12.0),
-            child: CircularProgressIndicator(strokeWidth: 2),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            title,
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.bold,
+              color: colorScheme.onSurface,
+            ),
           ),
-        ),
-        error: (_, _) => Text(
-          'Couldn\u2019t load cycle trends.',
-          style: TextStyle(fontSize: 13, color: colorScheme.secondary),
-        ),
+          const SizedBox(height: 6),
+          Text(
+            body,
+            style: TextStyle(
+              fontSize: 13,
+              color: colorScheme.secondary,
+              height: 1.4,
+            ),
+          ),
+          if (p != null && p.loggedDays > 0) ...[
+            const SizedBox(height: 10),
+            Text(
+              '${p.loggedDays}/${p.effectiveWindowDays} active days (${(p.coverageRatio * 100).round()}%) · ${p.painAboveZeroDays} pain >0 (${p.explicitZeroPainDays} at 0 · ${p.unratedPainDays} unrated)',
+              style: TextStyle(
+                fontSize: 11,
+                color: colorScheme.secondary.withValues(alpha: 0.9),
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }
@@ -439,189 +432,182 @@ class _SymptomPatternsCard extends ConsumerWidget {
     final patternAsync = ref.watch(localPatternSummaryProvider);
     final frequenciesAsync = ref.watch(symptomFrequencyProvider);
 
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: colorScheme.surface,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: colorScheme.outline),
-      ),
-      child: patternAsync.when(
-        data: (pattern) {
-          final stats = pattern?.symptomStats;
-          final fallbackFreqs = frequenciesAsync.value;
-          final entries = (stats != null && stats.isNotEmpty)
-              ? [
-                  for (final s in stats.take(5))
-                    (
-                      symptom: s.symptom,
-                      count: s.count,
-                      avgSeverity: s.avgSeverity,
+    return patternAsync.when(
+      data: (pattern) {
+        final stats = pattern?.symptomStats;
+        final fallbackFreqs = frequenciesAsync.value;
+        final entries = (stats != null && stats.isNotEmpty)
+            ? [
+                for (final s in stats.take(5))
+                  (
+                    symptom: s.symptom,
+                    count: s.count,
+                    avgSeverity: s.avgSeverity,
+                  ),
+              ]
+            : (stats == null &&
+                  fallbackFreqs != null &&
+                  fallbackFreqs.isNotEmpty)
+            ? ((fallbackFreqs.entries.toList()
+                    ..sort((a, b) => b.value.compareTo(a.value)))
+                  .take(5)
+                  .map(
+                    (e) => (
+                      symptom: e.key,
+                      count: e.value,
+                      avgSeverity: null as double?,
                     ),
-                ]
-              : (stats == null &&
-                    fallbackFreqs != null &&
-                    fallbackFreqs.isNotEmpty)
-              ? ((fallbackFreqs.entries.toList()
-                      ..sort((a, b) => b.value.compareTo(a.value)))
-                    .take(5)
-                    .map(
-                      (e) => (
-                        symptom: e.key,
-                        count: e.value,
-                        avgSeverity: null as double?,
-                      ),
-                    )
-                    .toList())
-              : const <({String symptom, int count, double? avgSeverity})>[];
+                  )
+                  .toList())
+            : const <({String symptom, int count, double? avgSeverity})>[];
 
-          if (entries.isEmpty) {
-            return Text(
-              'Log symptoms to see patterns here.',
-              style: TextStyle(
-                fontSize: 13,
-                color: colorScheme.secondary,
-                height: 1.4,
-              ),
-            );
-          }
-          final topCount = entries.first.count;
+        if (entries.isEmpty) {
+          return const SizedBox.shrink();
+        }
+        final topCount = entries.first.count;
 
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Most frequently logged symptoms',
-                style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.bold,
-                  color: colorScheme.onSurface,
-                ),
-              ),
-              if (pattern != null) ...[
-                const SizedBox(height: 2),
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: colorScheme.surface,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: colorScheme.outline),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
                 Text(
-                  'Last ${pattern.windowDays} days (${pattern.effectiveWindowDays} active days · ${pattern.loggedDays} logged)',
-                  style: TextStyle(fontSize: 11, color: colorScheme.secondary),
+                  'Most frequently logged symptoms',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.bold,
+                    color: colorScheme.onSurface,
+                  ),
                 ),
-              ],
-              const SizedBox(height: 12),
-              for (final entry in entries) ...[
-                Builder(
-                  builder: (context) {
-                    final buckets =
-                        pattern?.symptomByCycleBucket[entry.symptom];
-                    String? topWindow;
-                    if (buckets != null && buckets.isNotEmpty) {
-                      final sortedB = buckets.entries.toList()
-                        ..sort((a, b) => b.value.compareTo(a.value));
-                      topWindow = sortedB.first.key;
-                    }
-                    final sevText = entry.avgSeverity != null
-                        ? ' · avg ${entry.avgSeverity!.toStringAsFixed(1)}/5'
-                        : '';
-                    final windowText = topWindow != null
-                        ? ' · most often $topWindow'
-                        : '';
-                    final ratio = topCount > 0
-                        ? (entry.count / topCount).clamp(0.1, 1.0)
-                        : 0.0;
+                const SizedBox(height: 12),
+                for (final entry in entries) ...[
+                  Builder(
+                    builder: (context) {
+                      final buckets =
+                          pattern?.symptomByCycleBucket[entry.symptom];
+                      String? topWindow;
+                      if (buckets != null && buckets.isNotEmpty) {
+                        final sortedB = buckets.entries.toList()
+                          ..sort((a, b) => b.value.compareTo(a.value));
+                        topWindow = sortedB.first.key;
+                      }
+                      final sevText = entry.avgSeverity != null
+                          ? ' · avg ${entry.avgSeverity!.toStringAsFixed(1)}/5'
+                          : '';
+                      final windowText = topWindow != null
+                          ? ' · most often $topWindow'
+                          : '';
+                      final ratio = topCount > 0
+                          ? (entry.count / topCount).clamp(0.1, 1.0)
+                          : 0.0;
 
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: 12),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  _symptomLabel(entry.symptom),
-                                  style: TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w600,
-                                    color: colorScheme.onSurface,
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    _symptomLabel(entry.symptom),
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w600,
+                                      color: colorScheme.onSurface,
+                                    ),
                                   ),
                                 ),
-                              ),
-                              Text(
-                                entry.count == 1
-                                    ? '1 day (single entry)'
-                                    : '${entry.count} days',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                  color: entry.count == 1
+                                Text(
+                                  entry.count == 1
+                                      ? '1 day (single entry)'
+                                      : '${entry.count} days',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: entry.count == 1
+                                        ? colorScheme.secondary
+                                        : colorScheme.primary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 5),
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(4),
+                              child: LinearProgressIndicator(
+                                value: ratio,
+                                minHeight: 6,
+                                backgroundColor: colorScheme.primary.withValues(
+                                  alpha: 0.12,
+                                ),
+                                valueColor: AlwaysStoppedAnimation<Color>(
+                                  entry.count == 1
                                       ? colorScheme.secondary
                                       : colorScheme.primary,
                                 ),
                               ),
-                            ],
-                          ),
-                          const SizedBox(height: 5),
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(4),
-                            child: LinearProgressIndicator(
-                              value: ratio,
-                              minHeight: 6,
-                              backgroundColor: colorScheme.primary.withValues(
-                                alpha: 0.12,
-                              ),
-                              valueColor: AlwaysStoppedAnimation<Color>(
-                                entry.count == 1
-                                    ? colorScheme.secondary
-                                    : colorScheme.primary,
-                              ),
                             ),
-                          ),
-                          if (entry.count == 1)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 4),
-                              child: Text(
-                                'Logged once — needs repeated entries across cycles to form a pattern.',
+                            if (entry.count == 1)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 4),
+                                child: Text(
+                                  'Logged once — needs repeated entries across cycles to form a pattern.',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: colorScheme.secondary,
+                                  ),
+                                ),
+                              )
+                            else if (sevText.isNotEmpty ||
+                                windowText.isNotEmpty) ...[
+                              const SizedBox(height: 4),
+                              Text(
+                                'Logged ${entry.count}x$sevText$windowText',
                                 style: TextStyle(
                                   fontSize: 11,
                                   color: colorScheme.secondary,
                                 ),
                               ),
-                            )
-                          else if (sevText.isNotEmpty ||
-                              windowText.isNotEmpty) ...[
-                            const SizedBox(height: 4),
-                            Text(
-                              'Logged ${entry.count}x$sevText$windowText',
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: colorScheme.secondary,
-                              ),
-                            ),
+                            ],
                           ],
-                        ],
-                      ),
-                    );
-                  },
-                ),
-              ],
-              if (pattern != null) ...[
-                const SizedBox(height: 4),
-                Text(
-                  'Missing days are never assumed symptom-free. Correlation does not prove causation.',
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: colorScheme.secondary.withValues(alpha: 0.85),
+                        ),
+                      );
+                    },
                   ),
-                ),
+                ],
+                if (pattern != null) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    'Missing days are never assumed symptom-free. Correlation does not prove causation.',
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: colorScheme.secondary.withValues(alpha: 0.85),
+                    ),
+                  ),
+                ],
               ],
-            ],
-          );
-        },
-        loading: () => const Center(
-          child: Padding(
-            padding: EdgeInsets.all(12.0),
-            child: CircularProgressIndicator(strokeWidth: 2),
+            ),
           ),
+        );
+      },
+      loading: () => const SizedBox.shrink(),
+      error: (_, _) => Container(
+        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: colorScheme.surface,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: colorScheme.outline),
         ),
-        error: (_, _) => Text(
+        child: Text(
           'Couldn\u2019t load symptom patterns.',
           style: TextStyle(fontSize: 13, color: colorScheme.secondary),
         ),
@@ -970,150 +956,179 @@ String _symptomLabel(String id) {
   return words[0].toUpperCase() + words.substring(1);
 }
 
-class _MyPatternsDetailsCard extends ConsumerWidget {
-  const _MyPatternsDetailsCard();
+class _PatternDetailsCard extends ConsumerWidget {
+  const _PatternDetailsCard();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colorScheme = Theme.of(context).colorScheme;
+    final cycles = ref.watch(cycleListProvider).value?.dataOrNull ?? const [];
     final patternAsync = ref.watch(localPatternSummaryProvider);
+    final p = patternAsync.value;
 
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: colorScheme.surface,
+    final hasCycles = cycles.isNotEmpty;
+    final hasLogs = p != null && p.loggedDays > 0;
+    if (!hasCycles && !hasLogs) {
+      return const SizedBox.shrink();
+    }
+
+    final cycleSeries = p?.cycleLengthSeries ?? const [];
+    final periodSeries = p?.periodDurationSeries ?? const [];
+    final recentPains = (p != null && p.painSeries.length > 7)
+        ? p.painSeries.sublist(p.painSeries.length - 7)
+        : (p?.painSeries ?? const []);
+    final hasHeatmap =
+        p != null &&
+        p.symptomByCycleBucket.values
+                .expand((m) => m.values)
+                .fold<int>(0, (a, b) => a + b) >=
+            2;
+    final hasMoods =
+        p != null && p.moodCounts.values.fold<int>(0, (a, b) => a + b) >= 3;
+
+    String shortDate(String iso) {
+      final dt = DateTime.tryParse(iso);
+      return dt != null ? DateFormat('M/d').format(dt) : iso;
+    }
+
+    return Material(
+      color: colorScheme.surface,
+      shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: colorScheme.outline),
+        side: BorderSide(color: colorScheme.outline),
       ),
-      child: patternAsync.when(
-        data: (p) {
-          if (p == null || p.loggedDays == 0) {
-            return Text(
-              'No daily logs in the last 90 days. Log symptoms, pain, or mood to see your patterns.',
-              style: TextStyle(
-                fontSize: 13,
-                color: colorScheme.secondary,
-                height: 1.4,
-              ),
-            );
-          }
-
-          final pct = (p.coverageRatio * 100).round();
-          final recentPains = p.painSeries.length > 7
-              ? p.painSeries.sublist(p.painSeries.length - 7)
-              : p.painSeries;
-
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: colorScheme.primary.withValues(alpha: 0.08),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            '$pct%',
-                            style: TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.bold,
-                              color: colorScheme.onSurface,
-                            ),
-                          ),
-                          Text(
-                            '${p.loggedDays}/${p.effectiveWindowDays} active days',
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: colorScheme.secondary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: colorScheme.tertiary.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            '${p.painAboveZeroDays}',
-                            style: TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.bold,
-                              color: colorScheme.onSurface,
-                            ),
-                          ),
-                          Text(
-                            'Pain >0 (${p.explicitZeroPainDays} at 0 · ${p.unratedPainDays} unrated)',
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: colorScheme.secondary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-
-              // Pain severity trend (fixed 0-10 vertical scale)
-              if (recentPains.length >= 2) ...[
-                const SizedBox(height: 14),
-                Text(
-                  'Recent pain scores (0–10 fixed scale · last ${recentPains.length})',
+      clipBehavior: Clip.antiAlias,
+      child: Theme(
+        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+        child: ExpansionTile(
+          tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+          childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          title: Text(
+            'Charts & pattern details',
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.bold,
+              color: colorScheme.onSurface,
+            ),
+          ),
+          subtitle: Text(
+            (cycleSeries.isNotEmpty || recentPains.length >= 2 || hasHeatmap)
+                ? 'Cycle lengths, pain trend, heatmap & mood'
+                : 'Evidence and charts unlock as more entries are logged',
+            style: TextStyle(fontSize: 12, color: colorScheme.secondary),
+          ),
+          children: [
+            if (cycleSeries.isNotEmpty) ...[
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'Latest ${cycleSeries.length} observed cycle lengths (days, start to start)',
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
                     color: colorScheme.onSurface,
                   ),
                 ),
-                const SizedBox(height: 6),
-                _TrendChart(
-                  height: 88,
-                  values: [for (final e in recentPains) e.pain],
-                  subLabels: [
-                    for (final e in recentPains)
-                      DateFormat('M/d').format(DateTime.parse(e.date)),
-                  ],
-                  fixedMax: 10,
-                  barColor: colorScheme.secondary,
-                  labelColor: colorScheme.secondary,
+              ),
+              const SizedBox(height: 6),
+              _TrendChart(
+                height: 98,
+                values: [for (final e in cycleSeries) e.days],
+                subLabels: [
+                  for (final e in cycleSeries) shortDate(e.startDate),
+                ],
+                barColor: colorScheme.tertiary,
+                labelColor: colorScheme.secondary,
+              ),
+            ] else if (hasCycles) ...[
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'Two period starts are needed to measure a cycle length.',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: colorScheme.secondary,
+                    height: 1.35,
+                  ),
                 ),
-              ] else ...[
-                const SizedBox(height: 10),
-                Text(
+              ),
+            ],
+            if (periodSeries.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'Latest ${periodSeries.length} recorded period durations (days)',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: colorScheme.onSurface,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 6),
+              _TrendChart(
+                height: 98,
+                values: [for (final e in periodSeries) e.days],
+                subLabels: [
+                  for (final e in periodSeries) shortDate(e.startDate),
+                ],
+                barColor: colorScheme.primary,
+                labelColor: colorScheme.secondary,
+              ),
+            ],
+            if (recentPains.length >= 2) ...[
+              const SizedBox(height: 14),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'Recent pain scores (0\u201310 fixed scale · last ${recentPains.length})',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: colorScheme.onSurface,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 6),
+              _TrendChart(
+                height: 88,
+                values: [for (final e in recentPains) e.pain],
+                subLabels: [
+                  for (final e in recentPains)
+                    DateFormat('M/d').format(DateTime.parse(e.date)),
+                ],
+                fixedMax: 10,
+                barColor: colorScheme.secondary,
+                labelColor: colorScheme.secondary,
+              ),
+            ] else if (hasLogs) ...[
+              const SizedBox(height: 10),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
                   'Log pain on at least 2 days to chart your pain trend.',
                   style: TextStyle(fontSize: 12, color: colorScheme.secondary),
                 ),
-              ],
-
-              // Current vs previous cycle comparison
-              if (p.cycleComparison != null) ...[
-                const SizedBox(height: 14),
-                Text(
-                  'Same-day cycle comparison (Days 1–${p.cycleComparison!.currentDay}${p.cycleComparison!.isCurrentIncomplete ? ' · ongoing cycle' : ''})',
+              ),
+            ],
+            if (p?.cycleComparison != null) ...[
+              const SizedBox(height: 14),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'Same-day cycle comparison (Days 1\u2013${p!.cycleComparison!.currentDay}${p.cycleComparison!.isCurrentIncomplete ? ' · ongoing cycle' : ''})',
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
                     color: colorScheme.onSurface,
                   ),
                 ),
-                const SizedBox(height: 4),
-                Text(
+              ),
+              const SizedBox(height: 4),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
                   p.cycleComparison!.currentPainAvg != null &&
                           p.cycleComparison!.previousPainAvg != null
                       ? 'Current cycle avg pain: ${p.cycleComparison!.currentPainAvg}/10 (${p.cycleComparison!.currentPainCount} pain-rated of ${p.cycleComparison!.currentLogCount} logs) vs previous cycle: ${p.cycleComparison!.previousPainAvg}/10 (${p.cycleComparison!.previousPainCount} pain-rated of ${p.cycleComparison!.previousLogCount} logs).'
@@ -1124,15 +1139,13 @@ class _MyPatternsDetailsCard extends ConsumerWidget {
                     height: 1.35,
                   ),
                 ),
-              ],
-
-              // Symptom-by-cycle-day heatmap (only when >= 2 occurrences exist)
-              if (p.symptomByCycleBucket.values
-                      .expand((m) => m.values)
-                      .fold<int>(0, (a, b) => a + b) >=
-                  2) ...[
-                const SizedBox(height: 14),
-                Text(
+              ),
+            ],
+            if (hasHeatmap) ...[
+              const SizedBox(height: 14),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
                   'Symptom-by-cycle-day heatmap',
                   style: TextStyle(
                     fontSize: 12,
@@ -1140,17 +1153,18 @@ class _MyPatternsDetailsCard extends ConsumerWidget {
                     color: colorScheme.onSurface,
                   ),
                 ),
-                const SizedBox(height: 6),
-                _SymptomCycleHeatmap(
-                  data: p.symptomByCycleBucket,
-                  colorScheme: colorScheme,
-                ),
-              ],
-
-              // Mood distribution (when >= 3 mood logs exist)
-              if (p.moodCounts.values.fold<int>(0, (a, b) => a + b) >= 3) ...[
-                const SizedBox(height: 14),
-                Text(
+              ),
+              const SizedBox(height: 6),
+              _SymptomCycleHeatmap(
+                data: p.symptomByCycleBucket,
+                colorScheme: colorScheme,
+              ),
+            ],
+            if (hasMoods) ...[
+              const SizedBox(height: 14),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
                   'Mood distribution',
                   style: TextStyle(
                     fontSize: 12,
@@ -1158,8 +1172,11 @@ class _MyPatternsDetailsCard extends ConsumerWidget {
                     color: colorScheme.onSurface,
                   ),
                 ),
-                const SizedBox(height: 6),
-                Wrap(
+              ),
+              const SizedBox(height: 6),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Wrap(
                   spacing: 6,
                   runSpacing: 6,
                   children: [
@@ -1175,19 +1192,9 @@ class _MyPatternsDetailsCard extends ConsumerWidget {
                       ),
                   ],
                 ),
-              ],
+              ),
             ],
-          );
-        },
-        loading: () => const Center(
-          child: Padding(
-            padding: EdgeInsets.all(12),
-            child: CircularProgressIndicator(strokeWidth: 2),
-          ),
-        ),
-        error: (_, _) => Text(
-          'Could not compute local pattern summary.',
-          style: TextStyle(fontSize: 13, color: colorScheme.secondary),
+          ],
         ),
       ),
     );
@@ -1230,7 +1237,22 @@ class _ServerCareInsightsCard extends ConsumerWidget {
       );
     }
 
-    final insights = result.items;
+    final local = ref.watch(localPatternSummaryProvider).value;
+    final coveredTypes = <String>{
+      if (local != null && local.symptomStats.isNotEmpty) 'frequent_symptom',
+      if (local?.cycleComparison?.currentPainAvg != null &&
+          local?.cycleComparison?.previousPainAvg != null)
+        'pain_trend',
+      if (local != null &&
+          local.symptomByCycleBucket.values
+                  .expand((m) => m.values)
+                  .fold<int>(0, (a, b) => a + b) >=
+              2)
+        'cycle_day_pattern',
+    };
+    final insights = result.items
+        .where((item) => !coveredTypes.contains(item.insightType))
+        .toList();
     if (insights.isEmpty) return const SizedBox.shrink();
 
     return Padding(

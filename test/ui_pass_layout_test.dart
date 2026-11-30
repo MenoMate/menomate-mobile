@@ -142,6 +142,8 @@ void main() {
           );
           await tester.pumpAndSettle();
           if (entry.$1 == 'Insights') {
+            await tester.tap(find.text('Charts & pattern details'));
+            await tester.pumpAndSettle();
             expect(
               find.textContaining('observed cycle lengths'),
               findsOneWidget,
