@@ -256,8 +256,9 @@ class CycleRepository {
     String userId,
     List<CycleResponse> server,
   ) async {
-    final rows = await _localRows(userId);
     await db.transaction(() async {
+      // Check edit state while holding the same transaction as the merge.
+      final rows = await _localRows(userId);
       for (final s in server) {
         final sStart = toIsoDate(s.periodStart);
         final sEnd = s.periodEnd == null ? null : toIsoDate(s.periodEnd!);

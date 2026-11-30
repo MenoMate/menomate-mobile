@@ -23,10 +23,71 @@ DateTime _day(int daysAgo) {
   return t.subtract(Duration(days: daysAgo));
 }
 
+class _MergeBoundaryDatabase extends AppDatabase {
+  _MergeBoundaryDatabase() : super(NativeDatabase.memory());
+
+  Future<void> Function()? beforeNextTransaction;
+
+  @override
+  Future<T> transaction<T>(
+    Future<T> Function() action, {
+    bool requireNew = false,
+  }) async {
+    final before = beforeNextTransaction;
+    beforeNextTransaction = null;
+    if (before != null) await before();
+    return super.transaction(action, requireNew: requireNew);
+  }
+}
+
 /// Retrospective period-end logging: a user who forgot to record the end
 /// supplies the actual historical date. Same local row, same identity,
 /// existing backend contract, no inferred dates.
 void main() {
+  for (final path in ['current', 'history', 'cycles']) {
+    test(
+      'refreshing $path preserves an end saved at the merge boundary',
+      () async {
+        final db = _MergeBoundaryDatabase();
+        addTearDown(db.close);
+        final api = FakeApiService();
+        final repo = CycleRepository(db, api);
+        final start = _iso(_day(8));
+        final localEnd = _iso(_day(4));
+        final serverEnd = _iso(_day(3));
+        final server = await api.createCycle(periodStart: start);
+        await repo.loadCycles(_userId);
+
+        db.beforeNextTransaction = () async {
+          final saved = await repo.endOngoingPeriod(
+            _userId,
+            localEnd,
+            localOnly: true,
+          );
+          expect(saved, isA<PendingSync>());
+        };
+
+        final refreshed = switch (path) {
+          'current' => await repo.loadCurrent(_userId),
+          'history' => await repo.loadHistory(_userId),
+          _ => await repo.loadCycles(_userId),
+        };
+        expect(refreshed, isA<PendingSync>());
+        final afterMerge = await db.select(db.localCycles).getSingle();
+        expect(afterMerge.periodEnd, localEnd);
+        expect(afterMerge.syncState, SyncState.pending);
+
+        await repo.syncPending(_userId);
+        expect(api.serverCycles.single.periodEnd, DateTime.parse(localEnd));
+        await api.patchCycle(server.id, periodEnd: serverEnd);
+        await repo.loadCycles(_userId);
+        final afterSync = await db.select(db.localCycles).getSingle();
+        expect(afterSync.periodEnd, serverEnd);
+        expect(afterSync.syncState, SyncState.synced);
+      },
+    );
+  }
+
   // Online historical end-date correction: one row, correct dates.
   test('online historical end updates the same synced row', () async {
     final db = AppDatabase.memory();
