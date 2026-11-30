@@ -1,11 +1,15 @@
 import 'dart:async';
 
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:menomate_mobile/data/app_database.dart';
+import 'package:menomate_mobile/data/repositories/cycle_repository.dart';
 import 'package:menomate_mobile/data/sync_policy.dart';
 import 'package:menomate_mobile/models/care.dart';
 import 'package:menomate_mobile/providers/care_consent_provider.dart';
 import 'package:menomate_mobile/providers/care_session_provider.dart';
+import 'package:menomate_mobile/providers/cycle_provider.dart';
 import 'package:menomate_mobile/providers/data_providers.dart';
 import 'package:menomate_mobile/services/api_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -23,6 +27,8 @@ class _ConsentApi extends FakeApiService {
   final grantStarted = Completer<void>();
   Completer<void>? holdFetch;
   Completer<void>? holdGrant;
+  Completer<void>? holdRevocation;
+  final revocationStarted = Completer<void>();
   final updates = <bool>[];
 
   @override
@@ -46,10 +52,27 @@ class _ConsentApi extends FakeApiService {
       grantStarted.complete();
       await holdGrant!.future;
     }
+    if (!consentGranted && holdRevocation != null) {
+      revocationStarted.complete();
+      await holdRevocation!.future;
+    }
     return server = CareConsentStatus(
       consentGranted: consentGranted,
       allowedCategories: allowedCategories,
     );
+  }
+}
+
+class _PausedCycleSync extends CycleRepository {
+  _PausedCycleSync(super.db, super.api);
+
+  final started = Completer<void>();
+  final release = Completer<void>();
+
+  @override
+  Future<void> syncPending(String userId) async {
+    started.complete();
+    await release.future;
   }
 }
 
@@ -107,6 +130,60 @@ void main() {
       expect(restarted.read(careConsentProvider).syncPending, isFalse);
     },
   );
+
+  test('reconnect retries revocation while tracking sync is busy', () async {
+    final api = _ConsentApi()..holdRevocation = Completer<void>();
+    final db = AppDatabase.memory();
+    final cycles = _PausedCycleSync(db, api);
+    final changes = StreamController<List<ConnectivityResult>>(sync: true);
+    final container = ProviderContainer(
+      overrides: [
+        appDatabaseProvider.overrideWithValue(db),
+        authUserIdProvider.overrideWithValue('test-account'),
+        apiServiceProvider.overrideWithValue(api),
+        cycleRepositoryProvider.overrideWithValue(cycles),
+        connectivityChangesProvider.overrideWithValue(changes.stream),
+      ],
+    );
+    addTearDown(() async {
+      if (!api.holdRevocation!.isCompleted) api.holdRevocation!.complete();
+      if (!cycles.release.isCompleted) cycles.release.complete();
+      await container.pump();
+      container.dispose();
+      await changes.close();
+      await db.close();
+    });
+    container.read(connectivitySyncProvider);
+    final notifier = container.read(careConsentProvider.notifier);
+    await api.fetched.future;
+    await notifier.syncFromServer();
+    await cycles.started.future;
+
+    api.offline = true;
+    changes.add([ConnectivityResult.none]);
+    await notifier.revokeConsent();
+    await notifier.syncFromServer(); // Drain the failed offline attempt.
+    _expectRevocationPending(container);
+
+    final acknowledged = Completer<void>();
+    container.listen(careConsentProvider, (_, next) {
+      if (!next.syncPending && !acknowledged.isCompleted) {
+        acknowledged.complete();
+      }
+    });
+    api.offline = false;
+    changes.add([ConnectivityResult.wifi]);
+    await Future<void>.delayed(Duration.zero);
+    expect(api.revocationStarted.isCompleted, isTrue);
+    _expectRevocationPending(container);
+    expect(api.server.consentGranted, isTrue);
+
+    api.holdRevocation!.complete();
+    await acknowledged.future;
+    expect(api.updates, [false]);
+    expect(api.server.consentGranted, isFalse);
+    expect(container.read(careConsentProvider).consentGranted, isFalse);
+  });
 
   test(
     'an older GET result cannot restore permission after revocation',

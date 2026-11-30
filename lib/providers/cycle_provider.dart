@@ -179,14 +179,17 @@ bool _syncInFlight = false;
 /// Triggered on reconnect and on app start. Not a background engine:
 /// single pass per trigger, oldest-first inside each repository.
 Future<void> syncAllPending(Ref ref) async {
+  if (!ref.mounted) return;
+  // Local-only tracking rows never sync without explicit adoption.
+  final userId = ref.read(authUserIdProvider);
+  if (userId == null) return;
+
+  // A reconnect can arrive during an older tracking sync. The consent
+  // notifier orders its own requests and must still see this retry.
+  unawaited(ref.read(careConsentProvider.notifier).syncFromServer());
   if (_syncInFlight) return;
   _syncInFlight = true;
   try {
-    // Auth-only on purpose: local-only tracking rows are never pushed
-    // without the explicit, consented adoption in Settings.
-    final userId = ref.read(authUserIdProvider);
-    if (userId == null) return;
-    unawaited(ref.read(careConsentProvider.notifier).syncFromServer());
     final cycleRepo = ref.read(cycleRepositoryProvider);
     final logRepo = ref.read(dailyLogRepositoryProvider);
     final profileRepo = ref.read(profileRepositoryProvider);
@@ -216,6 +219,10 @@ Future<void> syncAllPending(Ref ref) async {
   }
 }
 
+final connectivityChangesProvider = Provider<Stream<List<ConnectivityResult>>>(
+  (ref) => Connectivity().onConnectivityChanged,
+);
+
 /// Observes connectivity (hint only — API outcome stays authoritative) and
 /// runs [syncAllPending] on reconnect and once at startup.
 final connectivitySyncProvider = Provider<void>((ref) {
@@ -225,7 +232,7 @@ final connectivitySyncProvider = Provider<void>((ref) {
       syncAllPending(ref);
     }
   });
-  final sub = Connectivity().onConnectivityChanged.listen((results) {
+  final sub = ref.watch(connectivityChangesProvider).listen((results) {
     if (results.any((r) => r != ConnectivityResult.none)) {
       syncAllPending(ref);
     }
