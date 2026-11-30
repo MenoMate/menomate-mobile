@@ -25,6 +25,8 @@ class LocalPatternSummary {
   final Map<String, int> moodCounts;
   final ({
     int currentDay,
+    ({String start, String end}) currentRange,
+    ({String start, String end}) previousRange,
     double? currentPainAvg,
     double? previousPainAvg,
     int currentLogCount,
@@ -32,8 +34,10 @@ class LocalPatternSummary {
     int currentPainCount,
     int previousPainCount,
     bool isCurrentIncomplete,
-  })? cycleComparison;
+  })?
+  cycleComparison;
   final int loggedDays;
+  final bool hasOlderLogs;
   final int effectiveWindowDays;
   final double coverageRatio;
   final int painLoggedDays;
@@ -54,6 +58,7 @@ class LocalPatternSummary {
     required this.moodCounts,
     required this.cycleComparison,
     required this.loggedDays,
+    required this.hasOlderLogs,
     required this.effectiveWindowDays,
     required this.coverageRatio,
     required this.painLoggedDays,
@@ -82,6 +87,7 @@ LocalPatternSummary computeLocalPatterns({
   required List<DailyLogResponse> logs,
   required DateTime today,
   int windowDays = 90,
+  bool hasOlderLogs = false,
 }) {
   final todayIsoStr = toIsoDate(today);
   final observedCycles = cycles
@@ -230,6 +236,8 @@ LocalPatternSummary computeLocalPatterns({
   // Current vs previous cycle comparison at the same cycle day (1..currentDay)
   ({
     int currentDay,
+    ({String start, String end}) currentRange,
+    ({String start, String end}) previousRange,
     double? currentPainAvg,
     double? previousPainAvg,
     int currentLogCount,
@@ -237,7 +245,8 @@ LocalPatternSummary computeLocalPatterns({
     int currentPainCount,
     int previousPainCount,
     bool isCurrentIncomplete,
-  })? comparison;
+  })?
+  comparison;
   if (observedCycles.length >= 2) {
     final curCycle = observedCycles.last;
     final prevCycle = observedCycles[observedCycles.length - 2];
@@ -275,10 +284,24 @@ LocalPatternSummary computeLocalPatterns({
                 l.logDate.compareTo(curStart) < 0,
           )
           .toList();
-      final curPains = [for (final l in curLogs) if (l.pain != null) l.pain!];
-      final prevPains = [for (final l in prevLogs) if (l.pain != null) l.pain!];
+      final curPains = [
+        for (final l in curLogs)
+          if (l.pain != null) l.pain!,
+      ];
+      final prevPains = [
+        for (final l in prevLogs)
+          if (l.pain != null) l.pain!,
+      ];
       comparison = (
         currentDay: curDay,
+        currentRange: (
+          start: curStart.compareTo(cutoffIso) < 0 ? cutoffIso : curStart,
+          end: currentEndIso,
+        ),
+        previousRange: (
+          start: prevStart.compareTo(cutoffIso) < 0 ? cutoffIso : prevStart,
+          end: prevEndIso,
+        ),
         currentPainAvg: curPains.isNotEmpty
             ? double.parse(
                 (curPains.reduce((a, b) => a + b) / curPains.length)
@@ -312,6 +335,7 @@ LocalPatternSummary computeLocalPatterns({
     moodCounts: moodCounts,
     cycleComparison: comparison,
     loggedDays: windowLogs.length,
+    hasOlderLogs: hasOlderLogs,
     effectiveWindowDays: effectiveWindowDays,
     coverageRatio: coverageRatio,
     painLoggedDays: painSeries.length,

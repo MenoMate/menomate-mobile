@@ -29,6 +29,20 @@ class DailyLogRepository {
     )..where((t) => t.userId.equals(userId) & t.logDate.equals(isoDate))).get();
   }
 
+  /// Checks for saved logs without loading the rows and their symptoms.
+  Future<bool> hasLocalLogsOnOrBefore(String userId, String date) async {
+    final row =
+        await (db.select(db.localDailyLogs)
+              ..where(
+                (t) =>
+                    t.userId.equals(userId) &
+                    t.logDate.isSmallerOrEqualValue(date),
+              )
+              ..limit(1))
+            .getSingleOrNull();
+    return row != null;
+  }
+
   /// Reads all local daily logs within [days] back from today (inclusive),
   /// assembled with their symptom children. Pure local Drift read for
   /// offline-first Insights & pattern charts.

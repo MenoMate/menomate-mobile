@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:menomate_mobile/content/local_insights_engine.dart';
 import 'package:menomate_mobile/data/app_database.dart';
+import 'package:menomate_mobile/data/sync_policy.dart';
 import 'package:menomate_mobile/models/care.dart';
 import 'package:menomate_mobile/models/cycle.dart';
 import 'package:menomate_mobile/models/daily_log.dart';
@@ -52,12 +53,48 @@ void main() {
     );
     final comparison = summary.cycleComparison!;
     expect(comparison.currentDay, 28);
+    expect(comparison.currentRange, (start: '2026-10-29', end: '2026-11-25'));
+    expect(comparison.previousRange, (start: '2026-10-01', end: '2026-10-28'));
     expect(comparison.currentPainAvg, 0);
     expect(comparison.currentPainCount, 1);
     expect(comparison.currentLogCount, 2);
     expect(comparison.previousPainAvg, 2);
     expect(summary.painSeries.map((sample) => sample.pain), [2, 0, 9]);
   });
+
+  test(
+    'a cycle read error leaves older symptom-free log history available',
+    () async {
+      final db = AppDatabase.memory();
+      addTearDown(db.close);
+      await db
+          .into(db.localDailyLogs)
+          .insert(
+            LocalDailyLogsCompanion.insert(
+              userId: 'user-a',
+              logDate: '2000-01-01',
+            ),
+          );
+      final container = ProviderContainer(
+        retry: (_, _) => null,
+        overrides: [
+          appDatabaseProvider.overrideWithValue(db),
+          currentUserIdProvider.overrideWithValue('user-a'),
+          cycleListProvider.overrideWith(
+            (ref) async => throw const AuthFailure(),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final summary = (await container.read(
+        localPatternSummaryProvider.future,
+      ))!;
+      expect(summary.loggedDays, 0);
+      expect(summary.hasOlderLogs, isTrue);
+      expect(summary.cycleComparison, isNull);
+    },
+  );
 
   testWidgets('log changes invalidate local and synced Insights', (
     tester,

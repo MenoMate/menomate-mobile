@@ -19,16 +19,16 @@ void main() {
     List<CareInsight> serverInsights = const [],
     bool serverUnavailable = false,
     ThemeData? theme,
+    DateTime? today,
+    bool cyclesUnavailable = false,
+    bool logsUnavailable = false,
   }) {
-    final now = DateTime.now();
-    final summary = (cycles.isEmpty && logs.isEmpty)
-        ? null
-        : computeLocalPatterns(
-            cycles: cycles,
-            logs: logs,
-            today: now,
-            windowDays: 90,
-          );
+    final summary = computeLocalPatterns(
+      cycles: cycles,
+      logs: logs,
+      today: today ?? DateTime.now(),
+      windowDays: 90,
+    );
     final freqs = <String, int>{};
     for (final l in logs) {
       for (final s in l.symptoms) {
@@ -37,16 +37,22 @@ void main() {
     }
 
     return ProviderScope(
+      retry: (_, _) => null,
       overrides: [
         isOfflineTrackingProvider.overrideWithValue(false),
         currentCycleProvider.overrideWith(
           (ref) async => Fresh<CurrentCycleResponse?>(current),
         ),
         cycleListProvider.overrideWith(
-          (ref) async => Fresh<List<CycleResponse>>(cycles),
+          (ref) async => cyclesUnavailable
+              ? const Unavailable<List<CycleResponse>>('Couldn’t load cycles')
+              : Fresh<List<CycleResponse>>(cycles),
         ),
         symptomFrequencyProvider.overrideWith((ref) async => freqs),
-        localPatternSummaryProvider.overrideWith((ref) async => summary),
+        localPatternSummaryProvider.overrideWith((ref) async {
+          if (logsUnavailable) throw StateError('Couldn’t load logs');
+          return summary;
+        }),
         careServerInsightsProvider.overrideWith(
           (ref) async =>
               (items: serverInsights, serverUnavailable: serverUnavailable),
@@ -75,8 +81,57 @@ void main() {
       },
     );
 
+    for (final cyclesUnavailable in [true, false]) {
+      testWidgets(
+        cyclesUnavailable
+            ? 'unavailable cycle history does not present as empty'
+            : 'failed daily history does not present as empty',
+        (tester) async {
+          await tester.pumpWidget(
+            buildInsights(
+              cycles: const [],
+              logs: const [],
+              cyclesUnavailable: cyclesUnavailable,
+              logsUnavailable: !cyclesUnavailable,
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          expect(find.text('History unavailable'), findsOneWidget);
+          expect(find.text('No cycles or daily logs yet'), findsNothing);
+        },
+      );
+    }
+
     testWidgets(
-      'a few logs leads with supported symptom observation, reveals charts in details, and deduplicates synced card',
+      'local log observations remain visible when cycle history is unavailable',
+      (tester) async {
+        await tester.pumpWidget(
+          buildInsights(
+            cycles: const [],
+            cyclesUnavailable: true,
+            today: DateTime(2026, 11, 30),
+            logs: [
+              for (final (id, date) in [(1, '2026-11-28'), (2, '2026-11-29')])
+                DailyLogResponse(
+                  id: id,
+                  userId: 'u1',
+                  logDate: date,
+                  symptoms: [SymptomItem(symptomType: 'cramps', severity: 3)],
+                ),
+            ],
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Cramps logged on 2 days'), findsOneWidget);
+        expect(find.text('History unavailable'), findsNothing);
+        expect(find.text('No cycles or daily logs yet'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'a few logs lead with a symptom observation and keep an unverified synced finding',
       (tester) async {
         final now = DateTime.now();
         String isoDaysAgo(int d) =>
@@ -116,7 +171,7 @@ void main() {
                 insightId: 'ins-1',
                 insightType: 'frequent_symptom',
                 title: 'Frequent cramps',
-                explanation: 'Duplicate local symptom observation',
+                explanation: 'Cramps recorded in the synced history.',
                 timePeriod: 'Last 90 days',
                 confidence: 'medium',
               ),
@@ -136,8 +191,8 @@ void main() {
         // Lead observation
         expect(find.text('Cramps logged on 2 days'), findsOneWidget);
 
-        // Duplicate synced insight suppressed; non-duplicate kept
-        expect(find.text('Frequent cramps'), findsNothing);
+        // A matching symptom and duration do not identify the same dates.
+        expect(find.text('Frequent cramps'), findsOneWidget);
         expect(find.text('Mood & pain link'), findsOneWidget);
 
         // Charts live inside expandable details
@@ -155,9 +210,9 @@ void main() {
     );
 
     testWidgets(
-      'several cycles leads with cycle pain comparison and suppresses duplicate synced pain_trend',
+      'same-day pain comparison keeps a synced trend over full cycles',
       (tester) async {
-        final now = DateTime.now();
+        final now = DateTime(2026, 11, 30);
         final cycles = [
           CycleResponse(
             id: 1,
@@ -203,15 +258,17 @@ void main() {
         await tester.pumpWidget(
           buildInsights(
             theme: MenoMateTheme.starryNightTheme,
+            today: now,
             cycles: cycles,
             logs: logs,
             serverInsights: const [
               CareInsight(
                 insightId: 'ins-3',
                 insightType: 'pain_trend',
-                title: 'Pain comparison',
-                explanation: 'Duplicate pain comparison',
-                timePeriod: 'Last 90 days',
+                title: 'Pain over the full previous cycle',
+                explanation:
+                    'Synced average includes more days of the previous cycle.',
+                timePeriod: 'Oct 30–Nov 27 vs Nov 28–30',
                 confidence: 'medium',
               ),
             ],
@@ -220,7 +277,19 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.textContaining('Cycle pain comparison'), findsOneWidget);
-        expect(find.text('Synced Care insights'), findsNothing);
+        expect(
+          find.textContaining('Nov 28, 2026 – Nov 30, 2026'),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining('Oct 30, 2026 – Nov 1, 2026'),
+          findsOneWidget,
+        );
+        expect(find.text('Pain over the full previous cycle'), findsOneWidget);
+        expect(
+          find.textContaining('Oct 30–Nov 27 vs Nov 28–30'),
+          findsOneWidget,
+        );
 
         await tester.tap(find.text('Charts & pattern details'));
         await tester.pumpAndSettle();

@@ -173,13 +173,20 @@ class _LeadInsightCard extends ConsumerWidget {
     final patternAsync = ref.watch(localPatternSummaryProvider);
     final freqsAsync = ref.watch(symptomFrequencyProvider);
 
-    final cycles = cyclesAsync.value?.dataOrNull ?? const [];
+    final cyclesState = cyclesAsync.value;
+    final cycles = cyclesState?.dataOrNull ?? const [];
     final p = patternAsync.value;
     final freqs = freqsAsync.value;
 
-    if ((cyclesAsync.isLoading || patternAsync.isLoading) &&
-        cycles.isEmpty &&
-        p == null) {
+    final hasAnyHistory =
+        cycles.isNotEmpty ||
+        (p != null && (p.loggedDays > 0 || p.hasOlderLogs)) ||
+        (freqs != null && freqs.isNotEmpty);
+
+    if (!hasAnyHistory &&
+        (cyclesAsync.isLoading ||
+            patternAsync.isLoading ||
+            freqsAsync.isLoading)) {
       return Container(
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
@@ -196,24 +203,28 @@ class _LeadInsightCard extends ConsumerWidget {
       );
     }
 
-    final hasAnyHistory =
-        cycles.isNotEmpty ||
-        (p != null && p.loggedDays > 0) ||
-        (freqs != null && freqs.isNotEmpty);
-
+    final cyclesConfirmed =
+        !cyclesAsync.hasError &&
+        (cyclesState is NoData || cyclesState is Fresh);
+    final logsLoaded = p != null && !patternAsync.hasError;
     late final String title;
     late final String body;
 
     if (!hasAnyHistory) {
-      title = 'No cycles or daily logs yet';
-      body = 'Log your period starts and daily check-ins to surface cycle and symptom patterns here.';
+      if (cyclesConfirmed && logsLoaded) {
+        title = 'No cycles or daily logs yet';
+        body = 'Log your period starts and daily check-ins to surface cycle and symptom patterns here.';
+      } else {
+        title = 'History unavailable';
+        body = 'Cycle or daily log history couldn’t load. Try again later.';
+      }
     } else if (p?.cycleComparison != null &&
         p!.cycleComparison!.currentPainAvg != null &&
         p.cycleComparison!.previousPainAvg != null) {
       final c = p.cycleComparison!;
       title = 'Cycle pain comparison (Days 1\u2013${c.currentDay})';
       body =
-          'Avg pain is ${c.currentPainAvg}/10 this cycle (${c.currentPainCount}/${c.currentLogCount} logs) vs ${c.previousPainAvg}/10 last cycle (${c.previousPainCount}/${c.previousLogCount} logs).';
+          'Avg pain is ${c.currentPainAvg}/10 this cycle (${_comparisonRange(context, c.currentRange)}, ${c.currentPainCount}/${c.currentLogCount} logs) vs ${c.previousPainAvg}/10 last cycle (${_comparisonRange(context, c.previousRange)}, ${c.previousPainCount}/${c.previousLogCount} logs).';
     } else if (p != null &&
         p.symptomStats.isNotEmpty &&
         p.symptomStats.first.count >= 2) {
@@ -228,10 +239,21 @@ class _LeadInsightCard extends ConsumerWidget {
       body =
           'Observed cycle lengths: ${p.cycleLengthSeries.map((e) => '${e.days}d').join(', ')}.';
     } else {
-      final loggedDays = p?.loggedDays ?? 0;
+      final loggedDays = p?.loggedDays;
       title = 'Tracking summary';
-      body =
-          '${cycles.length} ${cycles.length == 1 ? 'period start' : 'period starts'} · $loggedDays daily ${loggedDays == 1 ? 'entry' : 'entries'} in the last ${p?.windowDays ?? 90} days.';
+      body = [
+        if (cyclesConfirmed || cycles.isNotEmpty)
+          '${cycles.length} ${cycles.length == 1 ? 'period start' : 'period starts'}'
+        else
+          'Cycle history unavailable',
+        if (loggedDays != null)
+          '$loggedDays daily ${loggedDays == 1 ? 'entry' : 'entries'} in the last ${p!.windowDays} days'
+        else if (freqs != null && freqs.isNotEmpty)
+          'Saved symptoms available'
+        else
+          'Daily log history unavailable',
+        if (p?.hasOlderLogs == true) 'Older logs are outside this view',
+      ].join(' · ');
     }
 
     return Container(
@@ -275,6 +297,16 @@ class _LeadInsightCard extends ConsumerWidget {
       ),
     );
   }
+}
+
+String _comparisonRange(
+  BuildContext context,
+  ({String start, String end}) range,
+) {
+  final dates = DateFormat.yMMMd(Localizations.localeOf(context).toString());
+  final start = dates.format(DateTime.parse(range.start));
+  if (range.start == range.end) return start;
+  return '$start – ${dates.format(DateTime.parse(range.end))}';
 }
 
 class _TrendChart extends StatelessWidget {
@@ -1227,7 +1259,7 @@ class _ServerCareInsightsCard extends ConsumerWidget {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'Server insights unavailable right now — showing your on-device patterns.',
+                  'Server insights unavailable right now.',
                   style: TextStyle(fontSize: 12, color: scheme.secondary),
                 ),
               ),
@@ -1237,22 +1269,9 @@ class _ServerCareInsightsCard extends ConsumerWidget {
       );
     }
 
-    final local = ref.watch(localPatternSummaryProvider).value;
-    final coveredTypes = <String>{
-      if (local != null && local.symptomStats.isNotEmpty) 'frequent_symptom',
-      if (local?.cycleComparison?.currentPainAvg != null &&
-          local?.cycleComparison?.previousPainAvg != null)
-        'pain_trend',
-      if (local != null &&
-          local.symptomByCycleBucket.values
-                  .expand((m) => m.values)
-                  .fold<int>(0, (a, b) => a + b) >=
-              2)
-        'cycle_day_pattern',
-    };
-    final insights = result.items
-        .where((item) => !coveredTypes.contains(item.insightType))
-        .toList();
+    // Synced findings provide a period label but no date bounds to confirm
+    // they describe the same observation and window as local calculations.
+    final insights = result.items;
     if (insights.isEmpty) return const SizedBox.shrink();
 
     return Padding(
@@ -1288,7 +1307,7 @@ class _ServerCareInsightsCard extends ConsumerWidget {
               ],
             ),
             const SizedBox(height: 10),
-            for (final item in insights.take(3)) ...[
+            for (final item in insights) ...[
               Text(
                 item.title,
                 style: TextStyle(

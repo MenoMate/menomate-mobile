@@ -5,7 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../content/local_insights_engine.dart';
-import '../data/app_database.dart' show OfflineAdoptionCounts;
+import '../data/app_database.dart' show OfflineAdoptionCounts, toIsoDate;
 import '../data/sync_policy.dart';
 import '../models/care.dart';
 import '../models/cycle.dart';
@@ -92,16 +92,24 @@ final localPatternSummaryProvider = FutureProvider<LocalPatternSummary?>((
 ) async {
   final userId = ref.watch(currentUserIdProvider);
   if (userId == null) return null;
-  final cyclesState = await ref.watch(cycleListProvider.future);
-  final cycles = cyclesState.dataOrNull ?? const <CycleResponse>[];
-  final logs = await ref
-      .watch(dailyLogRepositoryProvider)
-      .loadRecentLocalLogs(userId, days: 90);
+  final cyclesFuture = ref.watch(cycleListProvider.future);
+  final repo = ref.watch(dailyLogRepositoryProvider);
+  final cycles = await cyclesFuture.then(
+    (state) => state.dataOrNull,
+    onError: (Object _, StackTrace _) => null,
+  );
+  final today = DateTime.now();
+  final logs = await repo.loadRecentLocalLogs(userId, days: 90);
+  final todayIso = toIsoDate(today);
+  final hasOlderLogs =
+      !logs.any((log) => log.logDate.compareTo(todayIso) <= 0) &&
+      await repo.hasLocalLogsOnOrBefore(userId, todayIso);
   return computeLocalPatterns(
-    cycles: cycles,
+    cycles: cycles ?? const <CycleResponse>[],
     logs: logs,
-    today: DateTime.now(),
+    today: today,
     windowDays: 90,
+    hasOlderLogs: hasOlderLogs,
   );
 });
 
