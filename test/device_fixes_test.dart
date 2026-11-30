@@ -6,9 +6,30 @@ import 'package:menomate_mobile/data/app_database.dart';
 import 'package:menomate_mobile/data/repositories/cycle_repository.dart';
 import 'package:menomate_mobile/data/repositories/daily_log_repository.dart';
 import 'package:menomate_mobile/data/sync_policy.dart';
+import 'package:menomate_mobile/models/cycle.dart';
 import 'package:menomate_mobile/models/daily_log.dart';
 
 import 'offline_fake_api.dart';
+
+class _CurrentPhaseApi extends FakeApiService {
+  @override
+  Future<CurrentCycleResponse> fetchCurrentCycle() async {
+    final response = await super.fetchCurrentCycle();
+    if (serverCycles.isEmpty) return response;
+    final period = serverCycles.last;
+    final ongoing = period.periodEnd == null;
+    return CurrentCycleResponse(
+      hasData: true,
+      currentCycleDay: isoDayDifference(toIsoDate(period.periodStart), todayIso()) + 1,
+      latestPeriodStart: period.periodStart,
+      latestPeriodEnd: period.periodEnd,
+      phase: ongoing ? 'menstrual' : 'follicular',
+      isBleeding: ongoing,
+      isOngoing: ongoing,
+      predictionConfidence: response.predictionConfidence,
+    );
+  }
+}
 
 /// Regression tests for real-device Phase 2 findings:
 /// period-end state refresh, restart persistence, and daily-log
@@ -24,22 +45,24 @@ void main() {
   test('period end refreshes current state with server-derived values',
       () async {
     final db = AppDatabase.memory();
-    final api = FakeApiService();
+    final api = _CurrentPhaseApi();
     addTearDown(db.close);
     const userId = 'user-a';
     final repo = CycleRepository(db, api);
 
-    await repo.startPeriod(userId, '2026-08-01');
+    final start = iso(today().subtract(const Duration(days: 6)));
+    final end = iso(today().subtract(const Duration(days: 2)));
+    await repo.startPeriod(userId, start);
     var state = await repo.loadCurrent(userId);
     expect(state.dataOrNull!.isOngoing, isTrue);
 
-    await repo.endOngoingPeriod(userId, '2026-08-05');
+    await repo.endOngoingPeriod(userId, end);
     state = await repo.loadCurrent(userId);
 
     final view = state.dataOrNull!;
     expect(view.isOngoing, isFalse);
     expect(view.isBleeding, isFalse);
-    expect(view.latestPeriodEnd, DateTime(2026, 8, 5));
+    expect(view.latestPeriodEnd, DateTime.parse(end));
     // Server-derived phase from the refreshed cache (fake serves
     // 'follicular'); without the post-push refresh this stays 'unknown'.
     expect(view.phase, 'follicular');

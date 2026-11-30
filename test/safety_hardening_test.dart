@@ -297,7 +297,7 @@ void main() {
       expect(find.textContaining('Logged period starting'), findsOneWidget);
       expect(find.textContaining('None confidence'), findsNothing);
       expect(find.textContaining('high confidence'), findsNothing);
-      expect(find.textContaining('Not enough data yet'), findsOneWidget);
+      expect(find.text('Log a period start to see your cycle day.'), findsOneWidget);
     });
   });
 
