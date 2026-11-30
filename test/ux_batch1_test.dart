@@ -473,8 +473,15 @@ void main() {
     // Redundant quick action / pill buttons removed from HomeTab.
     expect(find.text('View Calendar'), findsNothing);
     expect(find.text('Calendar'), findsNothing);
-    // Ended status keeps facts, singular day count.
-    expect(find.text('Period ended Sep 5 · 5 days'), findsOneWidget);
+    // Separated Next-period estimate and Last recorded period end date.
+    expect(find.text('Next-period estimate'), findsOneWidget);
+    expect(find.text('Last recorded period'), findsOneWidget);
+    expect(find.text('Last period ended Sep 5'), findsOneWidget);
+    // Duration lives inside Cycle details, not on the main view.
+    expect(find.text('5 days'), findsNothing);
+    await tester.tap(find.text('Cycle details'));
+    await tester.pumpAndSettle();
+    expect(find.text('5 days'), findsOneWidget);
   });
 
   // Items 7/8/9(test 8,9): insight fetched once, reused, offline-safe.

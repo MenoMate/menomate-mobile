@@ -107,12 +107,30 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('Usual cycle'), findsOneWidget);
-        expect(find.text('29d'), findsOneWidget);
-        expect(find.text('Recorded periods'), findsOneWidget);
+        // Secondary stats are collapsed into Cycle details out of the main view.
+        expect(find.text('User-entered usual cycle'), findsNothing);
+        expect(find.text('Cycle details'), findsOneWidget);
         expect(find.byType(WearableEntryCard), findsOneWidget);
 
-        // 2. Observed averageCycleLength present -> Avg cycle
+        await tester.ensureVisible(find.text('Cycle details'));
+        await tester.ensureVisible(find.text('Cycle details'));
+        await tester.tap(find.text('Cycle details'));
+        await tester.pumpAndSettle();
+        expect(find.text('User-entered usual cycle'), findsOneWidget);
+        expect(find.text('29d'), findsOneWidget);
+        expect(find.text('Observed cycle average'), findsOneWidget);
+        expect(find.text('Not enough history'), findsOneWidget);
+        expect(find.text('Recorded periods'), findsOneWidget);
+
+        // Info sheet explains user-entered baseline vs observed average
+        await tester.ensureVisible(find.byTooltip('About cycle stats'));
+        await tester.tap(find.byTooltip('About cycle stats'));
+        await tester.pumpAndSettle();
+        expect(find.text('About cycle stats'), findsOneWidget);
+        await tester.tap(find.text('Got it'));
+        await tester.pumpAndSettle();
+
+        // 2. Observed averageCycleLength present in Starry Night theme
         await tester.pumpWidget(
           ProviderScope(
             key: const ValueKey('home_avg'),
@@ -143,15 +161,20 @@ void main() {
               ),
             ],
             child: MaterialApp(
-              theme: MenoMateTheme.sakuraTheme,
+              theme: MenoMateTheme.starryNightTheme,
               home: const HomeTab(),
             ),
           ),
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('Avg cycle'), findsOneWidget);
+        await tester.ensureVisible(find.text('Cycle details'));
+        await tester.tap(find.text('Cycle details'));
+        await tester.pumpAndSettle();
+        expect(find.text('Observed cycle average'), findsOneWidget);
         expect(find.text('30d'), findsOneWidget);
+        expect(find.text('User-entered usual cycle'), findsOneWidget);
+        expect(find.text('29d'), findsOneWidget);
       },
     );
 
