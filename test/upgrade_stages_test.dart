@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:menomate_mobile/content/local_insights_engine.dart';
 import 'package:menomate_mobile/core/theme.dart';
@@ -11,9 +14,13 @@ import 'package:menomate_mobile/models/cycle.dart';
 import 'package:menomate_mobile/models/daily_log.dart';
 import 'package:menomate_mobile/providers/care_consent_provider.dart';
 import 'package:menomate_mobile/providers/care_session_provider.dart';
+import 'package:menomate_mobile/providers/cycle_provider.dart';
+import 'package:menomate_mobile/providers/data_providers.dart';
+import 'package:menomate_mobile/providers/notification_provider.dart';
 import 'package:menomate_mobile/services/api_service.dart';
 import 'package:menomate_mobile/services/notification_service.dart';
 import 'package:menomate_mobile/widgets/interactive_cycle_ring.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/timezone.dart' as tz;
 
 class _NoopApiService extends ApiService {
@@ -132,7 +139,88 @@ class _FakeNotificationScheduler implements NotificationScheduler {
   }) async {}
 }
 
+class _FixedTimeNotificationService extends NotificationService {
+  _FixedTimeNotificationService(NotificationScheduler scheduler, this.now)
+    : super(scheduler: scheduler);
+
+  final DateTime now;
+  final firstSchedule = Completer<void>();
+
+  @override
+  Future<void> ensureTimezoneInitialized([String? overrideTzName]) =>
+      super.ensureTimezoneInitialized('UTC');
+
+  @override
+  Future<void> syncSchedules({
+    required NotificationPreferences prefs,
+    required CurrentCycleResponse? cycle,
+    required bool isPredictionStale,
+    required bool hasLoggedToday,
+    DateTime? nowOverride,
+    String? overrideTzName,
+  }) async {
+    await super.syncSchedules(
+      prefs: prefs,
+      cycle: cycle,
+      isPredictionStale: isPredictionStale,
+      hasLoggedToday: hasLoggedToday,
+      nowOverride: now,
+    );
+    if (prefs.dailyCheckInEnabled && !firstSchedule.isCompleted) {
+      firstSchedule.complete();
+    }
+  }
+}
+
 void main() {
+  test(
+    'a backdated log keeps today’s check-in while today’s log postpones it',
+    () async {
+      SharedPreferences.setMockInitialValues({'notif_daily_enabled': true});
+      final localNow = DateTime.now();
+      final today = DateTime.utc(localNow.year, localNow.month, localNow.day);
+      final yesterday = DateTime.utc(today.year, today.month, today.day - 1);
+      final tomorrow = DateTime.utc(today.year, today.month, today.day + 1);
+      final scheduler = _FakeNotificationScheduler();
+      final service = _FixedTimeNotificationService(scheduler, today);
+      final db = AppDatabase.memory();
+      final container = ProviderContainer(
+        overrides: [
+          appDatabaseProvider.overrideWithValue(db),
+          currentUserIdProvider.overrideWithValue('user-a'),
+          apiServiceProvider.overrideWithValue(_NoopApiService()),
+          currentCycleProvider.overrideWith(
+            (ref) async => const NoData<CurrentCycleResponse?>(),
+          ),
+          notificationServiceProvider.overrideWithValue(service),
+        ],
+      );
+      addTearDown(() async {
+        container.dispose();
+        await db.close();
+      });
+      await container.read(currentCycleProvider.future);
+      final notifier = container.read(notificationPrefsProvider.notifier);
+      await service.firstSchedule.future;
+      final repository = container.read(dailyLogRepositoryProvider);
+
+      Future<String> saveAndReadReminder(DateTime date) async {
+        final logDate = toIsoDate(date);
+        await repository.saveLog(
+          'user-a',
+          DailyLogCreate(logDate: logDate),
+          localOnly: true,
+        );
+        await notifier.onDailyLogSaved(logDate);
+        return toIsoDate(scheduler.scheduled.last.scheduledDate);
+      }
+
+      expect(await saveAndReadReminder(yesterday), toIsoDate(today));
+      expect(await saveAndReadReminder(today), toIsoDate(tomorrow));
+      expect(await saveAndReadReminder(yesterday), toIsoDate(tomorrow));
+    },
+  );
+
   group('Stage 1 — PredictionCache persistence & offline countdown', () {
     test(
       'persists predictedCycleLength, computes dynamic countdown, and marks awaiting_next_start when past',

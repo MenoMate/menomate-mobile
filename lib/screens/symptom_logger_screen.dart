@@ -204,13 +204,13 @@ class _SymptomLoggerScreenState extends ConsumerState<SymptomLoggerScreen> {
     // Explicit result: where the data went is never ambiguous. The screen
     // stays open so the pending/not-synced state remains visible offline.
     switch (result) {
-      case Fresh():
-        ref.read(notificationPrefsProvider.notifier).onDailyLogSaved();
+      case Fresh(data: final log):
+        ref.read(notificationPrefsProvider.notifier).onDailyLogSaved(log.logDate);
         refreshAllAppData(ref);
         ScaffoldMessenger.of(context)
             .showSnackBar(const SnackBar(content: Text('Daily log saved')));
-      case PendingSync():
-        ref.read(notificationPrefsProvider.notifier).onDailyLogSaved();
+      case PendingSync(data: final log):
+        ref.read(notificationPrefsProvider.notifier).onDailyLogSaved(log.logDate);
         refreshAllAppData(ref);
         ScaffoldMessenger.of(
           context,

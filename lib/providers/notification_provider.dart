@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/router.dart';
+import '../data/app_database.dart' show todayIso;
 import '../data/sync_policy.dart';
 import '../models/cycle.dart';
 import '../services/notification_service.dart';
@@ -167,8 +168,8 @@ class NotificationPrefsNotifier extends Notifier<NotificationPreferences> {
   }
 
   /// Called only after a daily log is successfully saved (local or synced).
-  Future<void> onDailyLogSaved() async {
-    await syncNow(hasLoggedTodayOverride: true);
+  Future<void> onDailyLogSaved(String logDate) async {
+    await syncNow(hasLoggedTodayOverride: logDate == todayIso() ? true : null);
   }
 
   Future<void> sendTestNotification() async {
@@ -185,13 +186,11 @@ class NotificationPrefsNotifier extends Notifier<NotificationPreferences> {
   Future<bool> hasLoggedToday() async {
     final userId = ref.read(currentUserIdProvider);
     if (userId == null) return false;
-    final now = DateTime.now();
-    final todayIso =
-        '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+    final today = todayIso();
     final recent = await ref
         .read(dailyLogRepositoryProvider)
         .loadRecentLocalLogs(userId, days: 2);
-    return recent.any((l) => l.logDate == todayIso);
+    return recent.any((l) => l.logDate == today);
   }
 
   Future<void> syncNow({bool? hasLoggedTodayOverride}) async {
@@ -214,19 +213,7 @@ class NotificationPrefsNotifier extends Notifier<NotificationPreferences> {
         _ => null,
       };
 
-      bool loggedToday = hasLoggedTodayOverride ?? false;
-      if (hasLoggedTodayOverride == null) {
-        final userId = ref.read(currentUserIdProvider);
-        if (userId != null) {
-          final now = DateTime.now();
-          final todayIso =
-              '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
-          final recent = await ref
-              .read(dailyLogRepositoryProvider)
-              .loadRecentLocalLogs(userId, days: 2);
-          loggedToday = recent.any((l) => l.logDate == todayIso);
-        }
-      }
+      final loggedToday = hasLoggedTodayOverride ?? await hasLoggedToday();
 
       await service.syncSchedules(
         prefs: state,
