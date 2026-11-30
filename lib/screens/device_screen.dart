@@ -342,7 +342,10 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
                             ? 'Disconnected — connect your wearable to view live hardware status.'
                             : deviceStatus.rawJson == null
                             ? 'Connected — awaiting live telemetry from device.'
-                            : 'Ready — no active actuator session running. Commands are only marked acknowledged or completed when confirmed by the device.',
+                            : deviceStatus.isHeaterActive ||
+                                  deviceStatus.isMotorActive
+                            ? 'The device reports an active actuator.'
+                            : 'The device reports no active actuators.',
                         style: TextStyle(
                           fontSize: 13,
                           color: colorScheme.secondary,

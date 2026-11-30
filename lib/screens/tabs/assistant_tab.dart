@@ -7,6 +7,7 @@ import '../../models/care.dart';
 import '../../providers/care_consent_provider.dart';
 import '../../providers/care_session_provider.dart';
 import '../../providers/offline_mode_provider.dart';
+import '../../providers/wearable_config_provider.dart';
 import '../../widgets/care_message_bubble.dart';
 import '../../widgets/menomate_logo.dart';
 import '../../services/api_service.dart';
@@ -220,33 +221,7 @@ class _AssistantTabState extends ConsumerState<AssistantTab> {
           ),
         );
       case CareActionTarget.therapy:
-        // Step 7 — truthful therapy behavior. BLE control is not
-        // implemented (BleService.sendTherapyCommand is a stub), so a tap
-        // must never claim therapy started and must never fire parameters.
-        // The approved setup stays pending until a real BLE write lands.
-        final bleService = ref.read(bleServiceProvider);
-        if (!bleService.isConnected) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text(
-                'Wearable not connected. Pair your device to use the recommended setup.',
-              ),
-              duration: Duration(seconds: 2),
-            ),
-          );
-        } else {
-          debugPrint(
-            'Therapy start requested (${action.label}) — BLE control not yet implemented.',
-          );
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text(
-                "Therapy control isn't available yet — the approved setup will apply once BLE control lands.",
-              ),
-              duration: Duration(seconds: 3),
-            ),
-          );
-        }
+        context.push('/device');
       case CareActionTarget.none:
         break;
     }
@@ -466,6 +441,9 @@ class _AssistantTabState extends ConsumerState<AssistantTab> {
     return CareMessageBubble(
       message: msg,
       bleConnected: bleConnected,
+      hardwareSafetyValidated: ref
+          .watch(wearableConfigProvider)
+          .hardwareSafetyValidated,
       onAction: _handleActionTap,
     );
   }

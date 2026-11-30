@@ -20,22 +20,30 @@ const _defaultCareDisclaimer =
 class CareMessageBubble extends StatelessWidget {
   final Map<String, dynamic> message;
   final bool bleConnected;
+  final bool hardwareSafetyValidated;
   final void Function(CareAction action) onAction;
 
   const CareMessageBubble({
     super.key,
     required this.message,
     required this.bleConnected,
+    this.hardwareSafetyValidated = false,
     required this.onAction,
   });
 
   @override
   Widget build(BuildContext context) {
     final bool isUser = message['isUser'] == true;
-    final String text = message['text'] as String? ?? '';
-    final List<CareAction> actions =
-        (message['actions'] as List<CareAction>?) ?? const [];
-    final String? therapyProfile = message['therapyProfile'] as String?;
+    final rawActions = (message['actions'] as List<CareAction>?) ?? const [];
+    final reportedProfile = message['therapyProfile'] as String?;
+    final actions = hardwareSafetyValidated
+        ? rawActions
+        : rawActions.where((action) => action.id != 'view_therapy').toList();
+    final therapyProfile = hardwareSafetyValidated ? reportedProfile : null;
+    final text = !isUser && !hardwareSafetyValidated && reportedProfile != null
+        ? 'Wearable therapy controls are disabled during hardware validation.'
+        : message['text'] as String? ?? '';
+
     final List<CareInsight> insights =
         (message['insights'] as List<CareInsight>?) ?? const [];
     final String tier = message['tier'] as String? ?? 'info';
@@ -120,9 +128,7 @@ class CareMessageBubble extends StatelessWidget {
             Text(
               text,
               style: TextStyle(
-                color: isUser
-                    ? colorScheme.onPrimary
-                    : colorScheme.onSurface,
+                color: isUser ? colorScheme.onPrimary : colorScheme.onSurface,
                 fontSize: 14,
                 height: 1.4,
               ),
