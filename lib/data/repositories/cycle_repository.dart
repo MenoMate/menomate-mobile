@@ -153,6 +153,9 @@ class CycleRepository {
     // Display-only date arithmetic: Day N from the locally stored start.
     // Never used for prediction, phase, confidence, or predicted dates.
     final cycleDay = isoDayDifference(active.periodStart, today) + 1;
+    final phaseMatchesToday = cache?.phaseCycleStart == active.periodStart &&
+        cache?.phaseCycleDay == cycleDay &&
+        !_hasPending(rows) && !_hasConflict(rows);
     // Offline countdown: derive from cached predictedNextPeriod relative to
     // today so it never freezes on a stale fixed daysUntilNextPeriod.
     int? daysUntil = cache?.daysUntilNextPeriod;
@@ -175,7 +178,11 @@ class CycleRepository {
     return CurrentCycleResponse(
       hasData: true,
       currentCycleDay: cycleDay,
-      phase: cache?.phase ?? 'unknown',
+      phase: ongoing != null
+          ? 'menstrual'
+          : phaseMatchesToday
+          ? cache?.phase ?? 'unknown'
+          : 'unknown',
       isBleeding: ongoing != null,
       isOngoing: ongoing != null,
       activeCycleId: ongoing?.serverId,
@@ -322,6 +329,10 @@ class CycleRepository {
           PredictionCacheCompanion.insert(
             userId: userId,
             phase: Value(current.phase),
+            phaseCycleStart: Value(current.latestPeriodStart == null
+                ? null
+                : toIsoDate(current.latestPeriodStart!)),
+            phaseCycleDay: Value(current.currentCycleDay),
             predictedNextPeriod: Value(
               current.predictedNextPeriod == null
                   ? null

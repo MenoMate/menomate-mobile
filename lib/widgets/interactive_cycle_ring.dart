@@ -53,13 +53,11 @@ class _InteractiveCycleRingState extends State<InteractiveCycleRing> {
   }
 
   bool get _isExploring =>
-      _exploredDay != null &&
-      _exploredDay != widget.currentDay.clamp(1, max(1, widget.cycleLength));
+      _exploredDay != null && _exploredDay != widget.currentDay;
 
   /// Mirrors backend `estimate_phase` count-back boundaries for display-only
   /// day exploration.
   String _estimatedPhaseForDay(int day) {
-    if (day == widget.currentDay) return widget.phase;
     final pLen = widget.periodLength.clamp(1, 12);
     if (day <= pLen) return 'menstrual';
     if (widget.cycleLength < 20 || widget.cycleLength > 45) return 'unknown';
@@ -94,111 +92,127 @@ class _InteractiveCycleRingState extends State<InteractiveCycleRing> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final colorScheme = Theme.of(context).colorScheme;
     final maxDay = max(1, widget.cycleLength);
-    final displayDay = _activeDay;
-    final displayPhase = _estimatedPhaseForDay(displayDay);
+    final displayDay = _isExploring ? _activeDay : widget.currentDay;
+    final displayPhase = _isExploring
+        ? _estimatedPhaseForDay(displayDay)
+        : widget.phase;
     final phaseColor = MenoMateTheme.ringPhaseColor(
       isDark: isDark,
       phase: displayPhase,
     );
 
     final progress = widget.cycleLength > 0
-        ? (displayDay / widget.cycleLength).clamp(0.0, 1.0)
+        ? CycleRingPainter.dayFraction(
+            displayDay,
+            widget.cycleLength,
+          ).clamp(0.0, 1.0)
         : 0.0;
 
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Center(
-          child: GestureDetector(
-            onTapDown: (d) =>
-                _handleRingTouch(d.localPosition, const Size(250, 250)),
-            onPanUpdate: (d) =>
-                _handleRingTouch(d.localPosition, const Size(250, 250)),
-            child: SizedBox(
-              width: 250,
-              height: 250,
-              child: Padding(
-                padding: const EdgeInsets.all(16.0),
-                child: CustomPaint(
-                  painter: CycleRingPainter(
-                    progress: progress,
-                    activeColor: phaseColor,
-                    backgroundColor: phaseColor.withValues(alpha: 0.14),
-                    cycleLength: maxDay,
-                    periodLength: widget.periodLength,
-                    currentDay: widget.currentDay.clamp(1, maxDay),
-                    selectedDay: displayDay,
-                    isDark: isDark,
-                    markerBorderColor: colorScheme.surface,
-                    markerFillColor: colorScheme.onSurface,
-                  ),
-                  child: Center(
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          if (_isExploring)
-                            Text(
-                              'Exploring',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                                color: colorScheme.secondary,
-                              ),
-                            ),
-                          Text(
-                            'Day $displayDay',
-                            style: TextStyle(
-                              fontSize: 32,
-                              fontWeight: FontWeight.bold,
-                              color: colorScheme.onSurface,
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final diameter = min(250.0, constraints.maxWidth);
+            final size = Size.square(diameter);
+            return Center(
+              child: GestureDetector(
+                onTapDown: (d) => _handleRingTouch(d.localPosition, size),
+                onPanUpdate: (d) => _handleRingTouch(d.localPosition, size),
+                child: SizedBox(
+                  width: diameter,
+                  height: diameter,
+                  child: Padding(
+                    padding: const EdgeInsets.all(16.0),
+                    child: CustomPaint(
+                      painter: CycleRingPainter(
+                        progress: progress,
+                        activeColor: phaseColor,
+                        backgroundColor: phaseColor.withValues(alpha: 0.14),
+                        cycleLength: widget.cycleLength,
+                        periodLength: widget.periodLength,
+                        currentDay: widget.currentDay,
+                        selectedDay: displayDay,
+                        isDark: isDark,
+                        markerBorderColor: colorScheme.surface,
+                        markerFillColor: colorScheme.onSurface,
+                      ),
+                      child: Center(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Column(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
-                              Flexible(
-                                child: Text(
-                                  _isExploring && displayPhase == 'ovulation'
-                                      ? 'Est. Ovulation'
-                                      : formatPhaseLabel(displayPhase),
-                                  textAlign: TextAlign.center,
+                              if (_isExploring)
+                                Text(
+                                  'Exploring',
                                   style: TextStyle(
-                                    fontSize: 14,
+                                    fontSize: 11,
                                     fontWeight: FontWeight.w600,
-                                    color: phaseColor,
-                                    letterSpacing: 1.2,
+                                    color: colorScheme.secondary,
                                   ),
+                                ),
+                              Text(
+                                'Day $displayDay',
+                                style: TextStyle(
+                                  fontSize: 32,
+                                  fontWeight: FontWeight.bold,
+                                  color: colorScheme.onSurface,
                                 ),
                               ),
-                              if (widget.onPhaseInfoTap != null)
-                                IconButton(
-                                  icon: const Icon(Icons.info_outline),
-                                  iconSize: 18,
-                                  tooltip: 'About cycle phases',
-                                  color: phaseColor,
-                                  style: IconButton.styleFrom(
-                                    tapTargetSize:
-                                        MaterialTapTargetSize.shrinkWrap,
-                                    padding: const EdgeInsets.all(8),
+                              const SizedBox(height: 6),
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      displayPhase == 'ovulation'
+                                          ? 'Est. Ovulation'
+                                          : displayPhase == 'unknown'
+                                          ? 'Phase unavailable'
+                                          : formatPhaseLabel(displayPhase),
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w600,
+                                        color: phaseColor,
+                                        letterSpacing: 1.2,
+                                      ),
+                                    ),
                                   ),
-                                  onPressed: widget.onPhaseInfoTap,
-                                ),
+                                  if (widget.onPhaseInfoTap != null)
+                                    IconButton(
+                                      icon: const Icon(Icons.info_outline),
+                                      iconSize: 18,
+                                      tooltip: 'About cycle phases',
+                                      color: phaseColor,
+                                      style: IconButton.styleFrom(
+                                        tapTargetSize:
+                                            MaterialTapTargetSize.shrinkWrap,
+                                        padding: const EdgeInsets.all(8),
+                                      ),
+                                      onPressed: widget.onPhaseInfoTap,
+                                    ),
+                                ],
+                              ),
                             ],
                           ),
-                        ],
+                        ),
                       ),
                     ),
                   ),
                 ),
               ),
-            ),
-          ),
+            );
+          },
         ),
         if (maxDay > 1) ...[
+          Text(
+            'Estimated cycle timeline',
+            style: Theme.of(context).textTheme.bodySmall,
+            textAlign: TextAlign.center,
+          ),
           const SizedBox(height: 4),
           Row(
             children: [
@@ -207,7 +221,10 @@ class _InteractiveCycleRingState extends State<InteractiveCycleRing> {
                 tooltip: 'Previous cycle day',
                 color: colorScheme.secondary,
                 onPressed: displayDay > 1
-                    ? () => setState(() => _exploredDay = displayDay - 1)
+                    ? () => setState(
+                        () => _exploredDay =
+                            _activeDay - (_activeDay == displayDay ? 1 : 0),
+                      )
                     : null,
               ),
               Expanded(
@@ -215,7 +232,7 @@ class _InteractiveCycleRingState extends State<InteractiveCycleRing> {
                   label: 'Explore cycle day',
                   value: 'Day $displayDay of $maxDay',
                   child: Slider(
-                    value: displayDay.toDouble(),
+                    value: _activeDay.toDouble(),
                     min: 1,
                     max: maxDay.toDouble(),
                     divisions: maxDay - 1,
@@ -271,6 +288,8 @@ class CycleRingPainter extends CustomPainter {
     this.markerBorderColor = Colors.white,
     this.markerFillColor = Colors.black87,
   });
+
+  static double dayFraction(int day, int length) => (day - 0.5) / length;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -333,8 +352,11 @@ class CycleRingPainter extends CustomPainter {
     canvas.drawArc(progressRect, -pi / 2, sweepAngle, false, activePaint);
 
     // Selected-day outer halo when exploring a different day
-    if (cycleLength > 0 && selectedDay != currentDay) {
-      final selFrac = (selectedDay / cycleLength).clamp(0.0, 1.0);
+    if (cycleLength > 0 &&
+        selectedDay >= 1 &&
+        selectedDay <= cycleLength &&
+        selectedDay != currentDay) {
+      final selFrac = dayFraction(selectedDay, cycleLength);
       final selAngle = -pi / 2 + 2 * pi * selFrac;
       final selCenter = Offset(
         center.dx + radius * cos(selAngle),
@@ -349,8 +371,8 @@ class CycleRingPainter extends CustomPainter {
     }
 
     // Current-day marker dot on the ring
-    if (cycleLength > 0) {
-      final curFrac = (currentDay / cycleLength).clamp(0.0, 1.0);
+    if (currentDay >= 1 && currentDay <= cycleLength) {
+      final curFrac = dayFraction(currentDay, cycleLength);
       final curAngle = -pi / 2 + 2 * pi * curFrac;
       final markerCenter = Offset(
         center.dx + radius * cos(curAngle),

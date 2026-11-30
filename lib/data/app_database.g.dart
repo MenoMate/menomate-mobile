@@ -2163,6 +2163,28 @@ class $PredictionCacheTable extends PredictionCache
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _phaseCycleStartMeta = const VerificationMeta(
+    'phaseCycleStart',
+  );
+  @override
+  late final GeneratedColumn<String> phaseCycleStart = GeneratedColumn<String>(
+    'phase_cycle_start',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _phaseCycleDayMeta = const VerificationMeta(
+    'phaseCycleDay',
+  );
+  @override
+  late final GeneratedColumn<int> phaseCycleDay = GeneratedColumn<int>(
+    'phase_cycle_day',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _predictedNextPeriodMeta =
       const VerificationMeta('predictedNextPeriod');
   @override
@@ -2254,6 +2276,8 @@ class $PredictionCacheTable extends PredictionCache
   List<GeneratedColumn> get $columns => [
     userId,
     phase,
+    phaseCycleStart,
+    phaseCycleDay,
     predictedNextPeriod,
     daysUntilNextPeriod,
     predictionStatus,
@@ -2287,6 +2311,24 @@ class $PredictionCacheTable extends PredictionCache
       context.handle(
         _phaseMeta,
         phase.isAcceptableOrUnknown(data['phase']!, _phaseMeta),
+      );
+    }
+    if (data.containsKey('phase_cycle_start')) {
+      context.handle(
+        _phaseCycleStartMeta,
+        phaseCycleStart.isAcceptableOrUnknown(
+          data['phase_cycle_start']!,
+          _phaseCycleStartMeta,
+        ),
+      );
+    }
+    if (data.containsKey('phase_cycle_day')) {
+      context.handle(
+        _phaseCycleDayMeta,
+        phaseCycleDay.isAcceptableOrUnknown(
+          data['phase_cycle_day']!,
+          _phaseCycleDayMeta,
+        ),
       );
     }
     if (data.containsKey('predicted_next_period')) {
@@ -2375,6 +2417,14 @@ class $PredictionCacheTable extends PredictionCache
         DriftSqlType.string,
         data['${effectivePrefix}phase'],
       ),
+      phaseCycleStart: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}phase_cycle_start'],
+      ),
+      phaseCycleDay: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}phase_cycle_day'],
+      ),
       predictedNextPeriod: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}predicted_next_period'],
@@ -2420,6 +2470,8 @@ class PredictionCacheData extends DataClass
     implements Insertable<PredictionCacheData> {
   final String userId;
   final String? phase;
+  final String? phaseCycleStart;
+  final int? phaseCycleDay;
   final String? predictedNextPeriod;
   final int? daysUntilNextPeriod;
   final String? predictionStatus;
@@ -2431,6 +2483,8 @@ class PredictionCacheData extends DataClass
   const PredictionCacheData({
     required this.userId,
     this.phase,
+    this.phaseCycleStart,
+    this.phaseCycleDay,
     this.predictedNextPeriod,
     this.daysUntilNextPeriod,
     this.predictionStatus,
@@ -2446,6 +2500,12 @@ class PredictionCacheData extends DataClass
     map['user_id'] = Variable<String>(userId);
     if (!nullToAbsent || phase != null) {
       map['phase'] = Variable<String>(phase);
+    }
+    if (!nullToAbsent || phaseCycleStart != null) {
+      map['phase_cycle_start'] = Variable<String>(phaseCycleStart);
+    }
+    if (!nullToAbsent || phaseCycleDay != null) {
+      map['phase_cycle_day'] = Variable<int>(phaseCycleDay);
     }
     if (!nullToAbsent || predictedNextPeriod != null) {
       map['predicted_next_period'] = Variable<String>(predictedNextPeriod);
@@ -2478,6 +2538,12 @@ class PredictionCacheData extends DataClass
       phase: phase == null && nullToAbsent
           ? const Value.absent()
           : Value(phase),
+      phaseCycleStart: phaseCycleStart == null && nullToAbsent
+          ? const Value.absent()
+          : Value(phaseCycleStart),
+      phaseCycleDay: phaseCycleDay == null && nullToAbsent
+          ? const Value.absent()
+          : Value(phaseCycleDay),
       predictedNextPeriod: predictedNextPeriod == null && nullToAbsent
           ? const Value.absent()
           : Value(predictedNextPeriod),
@@ -2511,6 +2577,8 @@ class PredictionCacheData extends DataClass
     return PredictionCacheData(
       userId: serializer.fromJson<String>(json['userId']),
       phase: serializer.fromJson<String?>(json['phase']),
+      phaseCycleStart: serializer.fromJson<String?>(json['phaseCycleStart']),
+      phaseCycleDay: serializer.fromJson<int?>(json['phaseCycleDay']),
       predictedNextPeriod: serializer.fromJson<String?>(
         json['predictedNextPeriod'],
       ),
@@ -2539,6 +2607,8 @@ class PredictionCacheData extends DataClass
     return <String, dynamic>{
       'userId': serializer.toJson<String>(userId),
       'phase': serializer.toJson<String?>(phase),
+      'phaseCycleStart': serializer.toJson<String?>(phaseCycleStart),
+      'phaseCycleDay': serializer.toJson<int?>(phaseCycleDay),
       'predictedNextPeriod': serializer.toJson<String?>(predictedNextPeriod),
       'daysUntilNextPeriod': serializer.toJson<int?>(daysUntilNextPeriod),
       'predictionStatus': serializer.toJson<String?>(predictionStatus),
@@ -2553,6 +2623,8 @@ class PredictionCacheData extends DataClass
   PredictionCacheData copyWith({
     String? userId,
     Value<String?> phase = const Value.absent(),
+    Value<String?> phaseCycleStart = const Value.absent(),
+    Value<int?> phaseCycleDay = const Value.absent(),
     Value<String?> predictedNextPeriod = const Value.absent(),
     Value<int?> daysUntilNextPeriod = const Value.absent(),
     Value<String?> predictionStatus = const Value.absent(),
@@ -2564,6 +2636,12 @@ class PredictionCacheData extends DataClass
   }) => PredictionCacheData(
     userId: userId ?? this.userId,
     phase: phase.present ? phase.value : this.phase,
+    phaseCycleStart: phaseCycleStart.present
+        ? phaseCycleStart.value
+        : this.phaseCycleStart,
+    phaseCycleDay: phaseCycleDay.present
+        ? phaseCycleDay.value
+        : this.phaseCycleDay,
     predictedNextPeriod: predictedNextPeriod.present
         ? predictedNextPeriod.value
         : this.predictedNextPeriod,
@@ -2591,6 +2669,12 @@ class PredictionCacheData extends DataClass
     return PredictionCacheData(
       userId: data.userId.present ? data.userId.value : this.userId,
       phase: data.phase.present ? data.phase.value : this.phase,
+      phaseCycleStart: data.phaseCycleStart.present
+          ? data.phaseCycleStart.value
+          : this.phaseCycleStart,
+      phaseCycleDay: data.phaseCycleDay.present
+          ? data.phaseCycleDay.value
+          : this.phaseCycleDay,
       predictedNextPeriod: data.predictedNextPeriod.present
           ? data.predictedNextPeriod.value
           : this.predictedNextPeriod,
@@ -2621,6 +2705,8 @@ class PredictionCacheData extends DataClass
     return (StringBuffer('PredictionCacheData(')
           ..write('userId: $userId, ')
           ..write('phase: $phase, ')
+          ..write('phaseCycleStart: $phaseCycleStart, ')
+          ..write('phaseCycleDay: $phaseCycleDay, ')
           ..write('predictedNextPeriod: $predictedNextPeriod, ')
           ..write('daysUntilNextPeriod: $daysUntilNextPeriod, ')
           ..write('predictionStatus: $predictionStatus, ')
@@ -2637,6 +2723,8 @@ class PredictionCacheData extends DataClass
   int get hashCode => Object.hash(
     userId,
     phase,
+    phaseCycleStart,
+    phaseCycleDay,
     predictedNextPeriod,
     daysUntilNextPeriod,
     predictionStatus,
@@ -2652,6 +2740,8 @@ class PredictionCacheData extends DataClass
       (other is PredictionCacheData &&
           other.userId == this.userId &&
           other.phase == this.phase &&
+          other.phaseCycleStart == this.phaseCycleStart &&
+          other.phaseCycleDay == this.phaseCycleDay &&
           other.predictedNextPeriod == this.predictedNextPeriod &&
           other.daysUntilNextPeriod == this.daysUntilNextPeriod &&
           other.predictionStatus == this.predictionStatus &&
@@ -2665,6 +2755,8 @@ class PredictionCacheData extends DataClass
 class PredictionCacheCompanion extends UpdateCompanion<PredictionCacheData> {
   final Value<String> userId;
   final Value<String?> phase;
+  final Value<String?> phaseCycleStart;
+  final Value<int?> phaseCycleDay;
   final Value<String?> predictedNextPeriod;
   final Value<int?> daysUntilNextPeriod;
   final Value<String?> predictionStatus;
@@ -2677,6 +2769,8 @@ class PredictionCacheCompanion extends UpdateCompanion<PredictionCacheData> {
   const PredictionCacheCompanion({
     this.userId = const Value.absent(),
     this.phase = const Value.absent(),
+    this.phaseCycleStart = const Value.absent(),
+    this.phaseCycleDay = const Value.absent(),
     this.predictedNextPeriod = const Value.absent(),
     this.daysUntilNextPeriod = const Value.absent(),
     this.predictionStatus = const Value.absent(),
@@ -2690,6 +2784,8 @@ class PredictionCacheCompanion extends UpdateCompanion<PredictionCacheData> {
   PredictionCacheCompanion.insert({
     required String userId,
     this.phase = const Value.absent(),
+    this.phaseCycleStart = const Value.absent(),
+    this.phaseCycleDay = const Value.absent(),
     this.predictedNextPeriod = const Value.absent(),
     this.daysUntilNextPeriod = const Value.absent(),
     this.predictionStatus = const Value.absent(),
@@ -2703,6 +2799,8 @@ class PredictionCacheCompanion extends UpdateCompanion<PredictionCacheData> {
   static Insertable<PredictionCacheData> custom({
     Expression<String>? userId,
     Expression<String>? phase,
+    Expression<String>? phaseCycleStart,
+    Expression<int>? phaseCycleDay,
     Expression<String>? predictedNextPeriod,
     Expression<int>? daysUntilNextPeriod,
     Expression<String>? predictionStatus,
@@ -2716,6 +2814,8 @@ class PredictionCacheCompanion extends UpdateCompanion<PredictionCacheData> {
     return RawValuesInsertable({
       if (userId != null) 'user_id': userId,
       if (phase != null) 'phase': phase,
+      if (phaseCycleStart != null) 'phase_cycle_start': phaseCycleStart,
+      if (phaseCycleDay != null) 'phase_cycle_day': phaseCycleDay,
       if (predictedNextPeriod != null)
         'predicted_next_period': predictedNextPeriod,
       if (daysUntilNextPeriod != null)
@@ -2737,6 +2837,8 @@ class PredictionCacheCompanion extends UpdateCompanion<PredictionCacheData> {
   PredictionCacheCompanion copyWith({
     Value<String>? userId,
     Value<String?>? phase,
+    Value<String?>? phaseCycleStart,
+    Value<int?>? phaseCycleDay,
     Value<String?>? predictedNextPeriod,
     Value<int?>? daysUntilNextPeriod,
     Value<String?>? predictionStatus,
@@ -2750,6 +2852,8 @@ class PredictionCacheCompanion extends UpdateCompanion<PredictionCacheData> {
     return PredictionCacheCompanion(
       userId: userId ?? this.userId,
       phase: phase ?? this.phase,
+      phaseCycleStart: phaseCycleStart ?? this.phaseCycleStart,
+      phaseCycleDay: phaseCycleDay ?? this.phaseCycleDay,
       predictedNextPeriod: predictedNextPeriod ?? this.predictedNextPeriod,
       daysUntilNextPeriod: daysUntilNextPeriod ?? this.daysUntilNextPeriod,
       predictionStatus: predictionStatus ?? this.predictionStatus,
@@ -2770,6 +2874,12 @@ class PredictionCacheCompanion extends UpdateCompanion<PredictionCacheData> {
     }
     if (phase.present) {
       map['phase'] = Variable<String>(phase.value);
+    }
+    if (phaseCycleStart.present) {
+      map['phase_cycle_start'] = Variable<String>(phaseCycleStart.value);
+    }
+    if (phaseCycleDay.present) {
+      map['phase_cycle_day'] = Variable<int>(phaseCycleDay.value);
     }
     if (predictedNextPeriod.present) {
       map['predicted_next_period'] = Variable<String>(
@@ -2812,6 +2922,8 @@ class PredictionCacheCompanion extends UpdateCompanion<PredictionCacheData> {
     return (StringBuffer('PredictionCacheCompanion(')
           ..write('userId: $userId, ')
           ..write('phase: $phase, ')
+          ..write('phaseCycleStart: $phaseCycleStart, ')
+          ..write('phaseCycleDay: $phaseCycleDay, ')
           ..write('predictedNextPeriod: $predictedNextPeriod, ')
           ..write('daysUntilNextPeriod: $daysUntilNextPeriod, ')
           ..write('predictionStatus: $predictionStatus, ')
@@ -7961,6 +8073,8 @@ typedef $$PredictionCacheTableCreateCompanionBuilder =
     PredictionCacheCompanion Function({
       required String userId,
       Value<String?> phase,
+      Value<String?> phaseCycleStart,
+      Value<int?> phaseCycleDay,
       Value<String?> predictedNextPeriod,
       Value<int?> daysUntilNextPeriod,
       Value<String?> predictionStatus,
@@ -7975,6 +8089,8 @@ typedef $$PredictionCacheTableUpdateCompanionBuilder =
     PredictionCacheCompanion Function({
       Value<String> userId,
       Value<String?> phase,
+      Value<String?> phaseCycleStart,
+      Value<int?> phaseCycleDay,
       Value<String?> predictedNextPeriod,
       Value<int?> daysUntilNextPeriod,
       Value<String?> predictionStatus,
@@ -8002,6 +8118,16 @@ class $$PredictionCacheTableFilterComposer
 
   ColumnFilters<String> get phase => $composableBuilder(
     column: $table.phase,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get phaseCycleStart => $composableBuilder(
+    column: $table.phaseCycleStart,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get phaseCycleDay => $composableBuilder(
+    column: $table.phaseCycleDay,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -8065,6 +8191,16 @@ class $$PredictionCacheTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get phaseCycleStart => $composableBuilder(
+    column: $table.phaseCycleStart,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get phaseCycleDay => $composableBuilder(
+    column: $table.phaseCycleDay,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get predictedNextPeriod => $composableBuilder(
     column: $table.predictedNextPeriod,
     builder: (column) => ColumnOrderings(column),
@@ -8120,6 +8256,16 @@ class $$PredictionCacheTableAnnotationComposer
 
   GeneratedColumn<String> get phase =>
       $composableBuilder(column: $table.phase, builder: (column) => column);
+
+  GeneratedColumn<String> get phaseCycleStart => $composableBuilder(
+    column: $table.phaseCycleStart,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get phaseCycleDay => $composableBuilder(
+    column: $table.phaseCycleDay,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<String> get predictedNextPeriod => $composableBuilder(
     column: $table.predictedNextPeriod,
@@ -8199,6 +8345,8 @@ class $$PredictionCacheTableTableManager
               ({
                 Value<String> userId = const Value.absent(),
                 Value<String?> phase = const Value.absent(),
+                Value<String?> phaseCycleStart = const Value.absent(),
+                Value<int?> phaseCycleDay = const Value.absent(),
                 Value<String?> predictedNextPeriod = const Value.absent(),
                 Value<int?> daysUntilNextPeriod = const Value.absent(),
                 Value<String?> predictionStatus = const Value.absent(),
@@ -8211,6 +8359,8 @@ class $$PredictionCacheTableTableManager
               }) => PredictionCacheCompanion(
                 userId: userId,
                 phase: phase,
+                phaseCycleStart: phaseCycleStart,
+                phaseCycleDay: phaseCycleDay,
                 predictedNextPeriod: predictedNextPeriod,
                 daysUntilNextPeriod: daysUntilNextPeriod,
                 predictionStatus: predictionStatus,
@@ -8225,6 +8375,8 @@ class $$PredictionCacheTableTableManager
               ({
                 required String userId,
                 Value<String?> phase = const Value.absent(),
+                Value<String?> phaseCycleStart = const Value.absent(),
+                Value<int?> phaseCycleDay = const Value.absent(),
                 Value<String?> predictedNextPeriod = const Value.absent(),
                 Value<int?> daysUntilNextPeriod = const Value.absent(),
                 Value<String?> predictionStatus = const Value.absent(),
@@ -8237,6 +8389,8 @@ class $$PredictionCacheTableTableManager
               }) => PredictionCacheCompanion.insert(
                 userId: userId,
                 phase: phase,
+                phaseCycleStart: phaseCycleStart,
+                phaseCycleDay: phaseCycleDay,
                 predictedNextPeriod: predictedNextPeriod,
                 daysUntilNextPeriod: daysUntilNextPeriod,
                 predictionStatus: predictionStatus,

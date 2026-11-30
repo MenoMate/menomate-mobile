@@ -1,9 +1,10 @@
+import '../../core/format.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../data/sync_policy.dart';
-import '../../core/format.dart';
 import '../../core/theme.dart';
 import '../../providers/profile_provider.dart';
 import '../../providers/cycle_provider.dart';
@@ -262,87 +263,32 @@ class HomeTab extends ConsumerWidget {
                     child: Column(
                       children: [
                         SyncStatusChip(state: cycleState),
-                        // Cycle ring: Day N + server phase stay dominant.
-                        // No fake 28-day default: the progress arc needs a
-                        // real length. A known day still renders its labels;
-                        // a fully unknown position renders an unknown state.
-                        Builder(
-                          builder: (context) {
-                            final cycleLength =
-                                cycleData.predictedCycleLength ??
-                                cycleData.averageCycleLength;
-                            final currentDay = cycleData.currentCycleDay;
-                            if (currentDay == null) {
-                              return Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 24,
-                                  horizontal: 16,
-                                ),
-                                child: Text(
-                                  'Not enough data yet — log more periods to see your cycle ring.',
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    color: colorScheme.secondary,
-                                    height: 1.4,
-                                  ),
-                                ),
-                              );
-                            }
-                            if (cycleLength == null) {
-                              final phaseColor = MenoMateTheme.ringPhaseColor(
-                                isDark: theme.brightness == Brightness.dark,
-                                phase: cycleData.phase,
-                              );
-                              return Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 20,
-                                ),
-                                child: Column(
-                                  children: [
-                                    Text(
-                                      'Day $currentDay',
-                                      style: TextStyle(
-                                        fontSize: 32,
-                                        fontWeight: FontWeight.bold,
-                                        color: colorScheme.onSurface,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 8),
-                                    Text(
-                                      formatPhaseLabel(cycleData.phase),
-                                      style: TextStyle(
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.w600,
-                                        color: phaseColor,
-                                        letterSpacing: 1.2,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              );
-                            }
-                            return Stack(
-                              alignment: Alignment.center,
-                              children: [
-                                InteractiveCycleRing(
-                                  phase: cycleData.phase,
-                                  currentDay: currentDay,
-                                  cycleLength: cycleLength,
-                                  periodLength:
-                                      cycleData.averagePeriodLength ??
-                                      profileAsync
-                                          .value
-                                          ?.dataOrNull
-                                          ?.usualPeriodDays ??
-                                      5,
-                                  onPhaseInfoTap: () =>
-                                      showPhaseInfoSheet(context),
-                                ),
-                              ],
-                            );
-                          },
-                        ),
+                        if (cycleData.currentCycleDay case final day?)
+                          InteractiveCycleRing(
+                            phase: cycleData.phase,
+                            currentDay: day,
+                            cycleLength:
+                                cycleState is PendingSync ||
+                                    cycleState is ConflictState
+                                ? 0
+                                : cycleData.predictedCycleLength ?? 0,
+                            periodLength:
+                                cycleData.averagePeriodLength ??
+                                profileAsync
+                                    .value
+                                    ?.dataOrNull
+                                    ?.usualPeriodDays ??
+                                5,
+                            onPhaseInfoTap: () => showPhaseInfoSheet(context),
+                          )
+                        else
+                          const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 24),
+                            child: Text(
+                              'Log a period start to see your cycle day.',
+                              textAlign: TextAlign.center,
+                            ),
+                          ),
                         const SizedBox(height: 12),
 
                         // Compact prediction line + subtle confidence suffix.
@@ -556,8 +502,10 @@ class _CompactCycleStatsRow extends StatelessWidget {
         : 'Usual cycle';
     final int? cycleValue = avgCycleDays ?? usualCycleDays;
 
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+    return Wrap(
+      alignment: WrapAlignment.center,
+      spacing: 20,
+      runSpacing: 10,
       children: [
         _stat(
           cycleLabel,
