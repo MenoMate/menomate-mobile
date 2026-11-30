@@ -309,8 +309,8 @@ void main() {
     final view = current.dataOrNull!;
     expect(view.predictedNextPeriod, DateTime(2026, 10, 1));
     expect(view.predictionConfidence, 'moderate');
-    expect(view.predictionStatus, 'upcoming');
-    expect(view.daysUntilNextPeriod, 10);
+    expect(view.predictionStatus, 'awaiting_next_start');
+    expect(view.daysUntilNextPeriod, 0);
   });
 
   // (12) Theme persists locally and survives provider rebuilds.

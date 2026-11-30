@@ -11,6 +11,9 @@ import '../providers/onboarding_status_provider.dart';
 import '../providers/profile_provider.dart';
 import '../screens/auth_screen.dart';
 import '../screens/aging_context_screen.dart';
+import '../screens/cycle_baseline_screen.dart';
+import '../screens/device_screen.dart';
+import '../screens/privacy_data_screen.dart';
 import '../screens/calendar_day_detail_screen.dart';
 import '../screens/calendar_screen.dart';
 import '../screens/fertility_log_screen.dart';
@@ -22,6 +25,7 @@ import '../screens/health_notes_screen.dart';
 import '../screens/health_reproductive_screen.dart';
 import '../screens/home_screen.dart';
 import '../screens/log_hub_screen.dart';
+import '../screens/notification_settings_screen.dart';
 import '../screens/pregnancy_mode_screen.dart';
 import '../screens/onboarding_screen.dart';
 import '../screens/profile_screen.dart';
@@ -252,6 +256,22 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/profile',
         builder: (context, state) => const ProfileScreen(),
+      ),
+      GoRoute(
+        path: '/settings/notifications',
+        builder: (context, state) => const NotificationSettingsScreen(),
+      ),
+      GoRoute(
+        path: '/settings/cycle-baseline',
+        builder: (context, state) => const CycleBaselineScreen(),
+      ),
+      GoRoute(
+        path: '/settings/privacy',
+        builder: (context, state) => const PrivacyDataScreen(),
+      ),
+      GoRoute(
+        path: '/device',
+        builder: (context, state) => const DeviceScreen(),
       ),
       GoRoute(
         path: '/profile/health',

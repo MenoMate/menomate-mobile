@@ -13,8 +13,8 @@ import 'package:menomate_mobile/providers/cycle_provider.dart';
 import 'package:menomate_mobile/providers/data_providers.dart';
 import 'package:menomate_mobile/providers/profile_provider.dart';
 import 'package:menomate_mobile/providers/theme_provider.dart';
+import 'package:menomate_mobile/screens/cycle_baseline_screen.dart';
 import 'package:menomate_mobile/screens/tabs/home_tab.dart';
-import 'package:menomate_mobile/screens/tabs/settings_tab.dart';
 import 'package:menomate_mobile/widgets/care_message_bubble.dart';
 import 'package:menomate_mobile/widgets/daily_insight_card.dart';
 
@@ -297,7 +297,7 @@ void main() {
       expect(find.textContaining('Logged period starting'), findsOneWidget);
       expect(find.textContaining('None confidence'), findsNothing);
       expect(find.textContaining('high confidence'), findsNothing);
-      expect(find.textContaining('Not enough data yet'), findsOneWidget);
+      expect(find.text('Log a period start to see your cycle day.'), findsOneWidget);
     });
   });
 
@@ -327,7 +327,7 @@ void main() {
           child: const MaterialApp(
             home: MediaQuery(
               data: MediaQueryData(textScaler: TextScaler.linear(0.6)),
-              child: SettingsTab(),
+              child: CycleBaselineScreen(),
             ),
           ),
         ),

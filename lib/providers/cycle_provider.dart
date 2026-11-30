@@ -1,11 +1,17 @@
+import 'dart:async';
+
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-import '../data/app_database.dart' show OfflineAdoptionCounts;
+import '../content/local_insights_engine.dart';
+import '../data/app_database.dart' show OfflineAdoptionCounts, toIsoDate;
 import '../data/sync_policy.dart';
+import '../models/care.dart';
 import '../models/cycle.dart';
 import '../models/summary.dart';
+import '../services/api_service.dart';
+import 'care_consent_provider.dart';
 import 'care_session_provider.dart';
 import 'data_providers.dart';
 import 'health_providers.dart';
@@ -59,6 +65,52 @@ final symptomFrequencyProvider = FutureProvider<Map<String, int>>((ref) async {
   final userId = ref.watch(currentUserIdProvider);
   if (userId == null) return const {};
   return ref.watch(dailyLogRepositoryProvider).symptomCounts(userId);
+});
+
+final careServerInsightsProvider =
+    FutureProvider<({List<CareInsight> items, bool serverUnavailable})>((
+      ref,
+    ) async {
+      if (ref.watch(isOfflineTrackingProvider)) {
+        return (items: const <CareInsight>[], serverUnavailable: false);
+      }
+      final userId = ref.watch(currentUserIdProvider);
+      if (userId == null) {
+        return (items: const <CareInsight>[], serverUnavailable: false);
+      }
+      try {
+        final items = await ref.watch(apiServiceProvider).fetchCareInsights();
+        return (items: items, serverUnavailable: false);
+      } catch (_) {
+        return (items: const <CareInsight>[], serverUnavailable: true);
+      }
+    });
+
+/// Offline-capable local pattern summary derived from Drift cycles & logs.
+final localPatternSummaryProvider = FutureProvider<LocalPatternSummary?>((
+  ref,
+) async {
+  final userId = ref.watch(currentUserIdProvider);
+  if (userId == null) return null;
+  final cyclesFuture = ref.watch(cycleListProvider.future);
+  final repo = ref.watch(dailyLogRepositoryProvider);
+  final cycles = await cyclesFuture.then(
+    (state) => state.dataOrNull,
+    onError: (Object _, StackTrace _) => null,
+  );
+  final today = DateTime.now();
+  final logs = await repo.loadRecentLocalLogs(userId, days: 90);
+  final todayIso = toIsoDate(today);
+  final hasOlderLogs =
+      !logs.any((log) => log.logDate.compareTo(todayIso) <= 0) &&
+      await repo.hasLocalLogsOnOrBefore(userId, todayIso);
+  return computeLocalPatterns(
+    cycles: cycles ?? const <CycleResponse>[],
+    logs: logs,
+    today: today,
+    windowDays: 90,
+    hasOlderLogs: hasOlderLogs,
+  );
 });
 
 /// Offline-created tracking rows waiting for an explicit, consented move
@@ -118,6 +170,8 @@ void refreshAllAppData(WidgetRef ref) {
   ref.invalidate(historySummaryProvider);
   ref.invalidate(cycleListProvider);
   ref.invalidate(symptomFrequencyProvider);
+  ref.invalidate(localPatternSummaryProvider);
+  ref.invalidate(careServerInsightsProvider);
   ref.invalidate(profileProvider);
   ref.invalidate(healthContextProvider);
   ref.invalidate(conditionsProvider);
@@ -143,6 +197,8 @@ void refreshProviders(Ref ref) {
   ref.invalidate(historySummaryProvider);
   ref.invalidate(cycleListProvider);
   ref.invalidate(symptomFrequencyProvider);
+  ref.invalidate(localPatternSummaryProvider);
+  ref.invalidate(careServerInsightsProvider);
   ref.invalidate(profileProvider);
   ref.invalidate(healthContextProvider);
   ref.invalidate(conditionsProvider);
@@ -156,13 +212,17 @@ bool _syncInFlight = false;
 /// Triggered on reconnect and on app start. Not a background engine:
 /// single pass per trigger, oldest-first inside each repository.
 Future<void> syncAllPending(Ref ref) async {
+  if (!ref.mounted) return;
+  // Local-only tracking rows never sync without explicit adoption.
+  final userId = ref.read(authUserIdProvider);
+  if (userId == null) return;
+
+  // A reconnect can arrive during an older tracking sync. The consent
+  // notifier orders its own requests and must still see this retry.
+  unawaited(ref.read(careConsentProvider.notifier).syncFromServer());
   if (_syncInFlight) return;
   _syncInFlight = true;
   try {
-    // Auth-only on purpose: local-only tracking rows are never pushed
-    // without the explicit, consented adoption in Settings.
-    final userId = ref.read(authUserIdProvider);
-    if (userId == null) return;
     final cycleRepo = ref.read(cycleRepositoryProvider);
     final logRepo = ref.read(dailyLogRepositoryProvider);
     final profileRepo = ref.read(profileRepositoryProvider);
@@ -192,6 +252,10 @@ Future<void> syncAllPending(Ref ref) async {
   }
 }
 
+final connectivityChangesProvider = Provider<Stream<List<ConnectivityResult>>>(
+  (ref) => Connectivity().onConnectivityChanged,
+);
+
 /// Observes connectivity (hint only — API outcome stays authoritative) and
 /// runs [syncAllPending] on reconnect and once at startup.
 final connectivitySyncProvider = Provider<void>((ref) {
@@ -201,7 +265,7 @@ final connectivitySyncProvider = Provider<void>((ref) {
       syncAllPending(ref);
     }
   });
-  final sub = Connectivity().onConnectivityChanged.listen((results) {
+  final sub = ref.watch(connectivityChangesProvider).listen((results) {
     if (results.any((r) => r != ConnectivityResult.none)) {
       syncAllPending(ref);
     }

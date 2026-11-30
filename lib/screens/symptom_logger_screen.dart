@@ -3,13 +3,45 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
+import '../data/app_database.dart' show toIsoDate;
 import '../data/sync_policy.dart';
 import '../core/theme.dart';
+import '../models/cycle.dart';
 import '../models/daily_log.dart';
 import '../providers/cycle_provider.dart';
 import '../providers/data_providers.dart';
+import '../providers/notification_provider.dart';
 import '../providers/offline_mode_provider.dart';
 import '../widgets/offline_banner.dart';
+
+/// Returns true when [isoDate] falls inside a recorded period in [cycles].
+/// Uses recorded cycle history only — phase estimates are never consulted.
+bool isRecordedPeriodDate(
+  String isoDate,
+  List<CycleResponse>? cycles, {
+  String? todayIso,
+}) {
+  if (cycles == null || cycles.isEmpty) return false;
+  final today = todayIso ?? DateFormat('yyyy-MM-dd').format(DateTime.now());
+  String? latestStart;
+  for (final cycle in cycles) {
+    final start = toIsoDate(cycle.periodStart);
+    if (start.compareTo(today) <= 0 &&
+        (latestStart == null || start.compareTo(latestStart) > 0)) {
+      latestStart = start;
+    }
+  }
+  for (final c in cycles) {
+    final start = toIsoDate(c.periodStart);
+    final end = c.periodEnd != null
+        ? toIsoDate(c.periodEnd!)
+        : (start == latestStart ? today : start);
+    if (isoDate.compareTo(start) >= 0 && isoDate.compareTo(end) <= 0) {
+      return true;
+    }
+  }
+  return false;
+}
 
 class SymptomLoggerScreen extends ConsumerStatefulWidget {
   /// ISO `yyyy-MM-dd` date this logger edits. Defaults to today.
@@ -32,8 +64,7 @@ class _SymptomLoggerScreenState extends ConsumerState<SymptomLoggerScreen> {
   bool _isSaving = false;
   DataState<DailyLogResponse?>? _loadState;
 
-  /// Whether a saved log existed when this screen opened. A save that
-  /// creates the record resets the form; a save that edits keeps values.
+  /// Whether this date already has a saved entry.
   bool _existedAtOpen = false;
 
   /// Null = not logged (no fake selection is ever displayed).
@@ -45,6 +76,7 @@ class _SymptomLoggerScreenState extends ConsumerState<SymptomLoggerScreen> {
   /// Single-select, nullable. Tapping the selected option deselects it.
   String? _flow;
   String? _discharge;
+  bool _cycleDetailsExpanded = false;
 
   /// Selected symptom ids (canonical backend ids) + per-symptom severity.
   /// Severity defaults to 0 (present, unrated) until the stepper moves.
@@ -128,19 +160,21 @@ class _SymptomLoggerScreenState extends ConsumerState<SymptomLoggerScreen> {
           );
         _notesController.text = log.notes ?? '';
       }
+      _cycleDetailsExpanded = _flow != null;
       _isLoading = false;
     });
   }
 
   String _prettyDate() {
     try {
-      return DateFormat('EEEE, MMMM d').format(DateTime.parse(_dateString));
+      return DateFormat.yMMMEd().format(DateTime.parse(_dateString));
     } catch (_) {
       return _dateString;
     }
   }
 
   Future<void> _saveLog() async {
+    if (_isSaving) return;
     final userId = ref.read(currentUserIdProvider);
     final offline = ref.read(isOfflineTrackingProvider);
     if (userId == null) {
@@ -203,11 +237,17 @@ class _SymptomLoggerScreenState extends ConsumerState<SymptomLoggerScreen> {
     // Explicit result: where the data went is never ambiguous. The screen
     // stays open so the pending/not-synced state remains visible offline.
     switch (result) {
-      case Fresh():
+      case Fresh(data: final log):
+        ref
+            .read(notificationPrefsProvider.notifier)
+            .onDailyLogSaved(log.logDate);
         refreshAllAppData(ref);
         ScaffoldMessenger.of(context)
             .showSnackBar(const SnackBar(content: Text('Daily log saved')));
-      case PendingSync():
+      case PendingSync(data: final log):
+        ref
+            .read(notificationPrefsProvider.notifier)
+            .onDailyLogSaved(log.logDate);
         refreshAllAppData(ref);
         ScaffoldMessenger.of(
           context,
@@ -245,6 +285,8 @@ class _SymptomLoggerScreenState extends ConsumerState<SymptomLoggerScreen> {
     final cycleAccent = isDark
         ? MenoMateTheme.starryPrimary
         : MenoMateTheme.sakuraPrimaryDark;
+    final recordedCycles = ref.watch(cycleListProvider).value?.dataOrNull;
+    final isRecordedPeriod = isRecordedPeriodDate(_dateString, recordedCycles);
 
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
@@ -268,54 +310,39 @@ class _SymptomLoggerScreenState extends ConsumerState<SymptomLoggerScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (_loadState != null) SyncStatusChip(state: _loadState!),
+            if (_loadState is PendingSync &&
+                ref.watch(isOfflineTrackingProvider))
+              Text(
+                'On this device',
+                style: Theme.of(context).textTheme.bodySmall,
+              )
+            else if (_loadState != null)
+              SyncStatusChip(state: _loadState!),
             Text(
               _existedAtOpen
                   ? '${_prettyDate()} · editing saved log'
-                  : '${_prettyDate()} · how are you feeling today?',
+                  : '${_prettyDate()} · new log',
               style: TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
                 color: colorScheme.secondary,
               ),
             ),
-            const SizedBox(height: 20),
-
-            _buildGroupLabel('Cycle', context),
-            const SizedBox(height: 12),
-            _buildFieldLabel(
-              context,
-              Icons.water_drop_outlined,
-              'Menstrual flow',
-              cycleAccent,
-            ),
-            const SizedBox(height: 8),
-            _buildChipWrap<String>(
-              values: _flowOptions,
-              isSelected: (v) => v == _flow,
-              // Tapping the selected option deselects it; tapping another
-              // moves the single selection. Never multi-select.
-              onTap: (v) => setState(() => _flow = _flow == v ? null : v),
-              labelOf: _capitalize,
-              selectedFill: selectedFill,
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                if (_flow != null)
+                  _SummaryBadge(label: 'Flow: ${_capitalize(_flow!)}'),
+                if (_pain != null) _SummaryBadge(label: 'Pain: $_pain/10'),
+                if (_moods.isNotEmpty)
+                  _SummaryBadge(label: '${_moods.length} mood(s)'),
+                if (_symptoms.isNotEmpty)
+                  _SummaryBadge(label: '${_symptoms.length} symptom(s)'),
+              ],
             ),
             const SizedBox(height: 16),
-            _buildFieldLabel(
-              context,
-              Icons.opacity_outlined,
-              'Discharge',
-              cycleAccent,
-            ),
-            const SizedBox(height: 8),
-            _buildChipWrap<DischargeOption>(
-              values: kDischargeOptions,
-              isSelected: (d) => d.id == _discharge,
-              onTap: (d) =>
-                  setState(() => _discharge = _discharge == d.id ? null : d.id),
-              labelOf: (d) => d.label,
-              selectedFill: selectedFill,
-            ),
-            const SizedBox(height: 20),
 
             _buildGroupLabel('Wellbeing', context),
             const SizedBox(height: 12),
@@ -361,13 +388,14 @@ class _SymptomLoggerScreenState extends ConsumerState<SymptomLoggerScreen> {
                 _buildSeverityRow(sym, context, selectedFill),
             ],
             const SizedBox(height: 16),
-            Row(
+            Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 12,
               children: [
                 _buildFieldLabel(context, Icons.speed_outlined, 'Pain', null),
-                const Spacer(),
                 if (_pain != null)
                   Text(
-                    _pain.toString(),
+                    _pain == 0 ? '0 · No pain' : '$_pain/10',
                     style: TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.bold,
@@ -389,7 +417,12 @@ class _SymptomLoggerScreenState extends ConsumerState<SymptomLoggerScreen> {
                       visualDensity: VisualDensity.compact,
                       padding: const EdgeInsets.symmetric(horizontal: 8),
                     ),
-                    child: const Text('Clear', style: TextStyle(fontSize: 12)),
+                    child: const Text('Clear pain'),
+                  ),
+                if (_pain == null)
+                  TextButton(
+                    onPressed: () => setState(() => _pain = 0),
+                    child: const Text('Log no pain'),
                   ),
               ],
             ),
@@ -403,6 +436,19 @@ class _SymptomLoggerScreenState extends ConsumerState<SymptomLoggerScreen> {
               inactiveColor: colorScheme.outline,
               onChanged: (v) => setState(() => _pain = v.round()),
             ),
+            const SizedBox(height: 20),
+
+            if (isRecordedPeriod) ...[
+              _buildGroupLabel('Cycle details (optional)', context),
+              const SizedBox(height: 12),
+              _buildCycleFields(context, cycleAccent, selectedFill),
+            ] else
+              _buildCycleDetailsCard(
+                context: context,
+                colorScheme: colorScheme,
+                cycleAccent: cycleAccent,
+                selectedFill: selectedFill,
+              ),
             const SizedBox(height: 20),
 
             _buildGroupLabel('Optional', context),
@@ -420,7 +466,7 @@ class _SymptomLoggerScreenState extends ConsumerState<SymptomLoggerScreen> {
                 fillColor: colorScheme.surface,
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(16),
-                  borderSide: BorderSide(color: Colors.grey.shade300),
+                  borderSide: BorderSide(color: colorScheme.outline),
                 ),
                 enabledBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(16),
@@ -438,10 +484,7 @@ class _SymptomLoggerScreenState extends ConsumerState<SymptomLoggerScreen> {
                     ? const SizedBox(
                         height: 20,
                         width: 20,
-                        child: CircularProgressIndicator(
-                          color: Colors.white,
-                          strokeWidth: 2,
-                        ),
+                        child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     : const Text('Save Log'),
               ),
@@ -449,6 +492,145 @@ class _SymptomLoggerScreenState extends ConsumerState<SymptomLoggerScreen> {
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildCycleDetailsCard({
+    required BuildContext context,
+    required ColorScheme colorScheme,
+    required Color cycleAccent,
+    required Color selectedFill,
+  }) {
+    final summaryParts = <String>[
+      if (_flow != null) 'Flow: ${_capitalize(_flow!)}',
+      if (_discharge != null)
+        'Discharge: ${kDischargeOptions.firstWhere((d) => d.id == _discharge, orElse: () => DischargeOption(_discharge!, _capitalize(_discharge!))).label}',
+    ];
+    final subtitle = summaryParts.isNotEmpty
+        ? summaryParts.join(' · ')
+        : 'Optional · Flow & discharge';
+    final isExpanded = _cycleDetailsExpanded;
+
+    return Material(
+      color: colorScheme.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(color: colorScheme.outline),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Semantics(
+            button: true,
+            expanded: isExpanded,
+            child: InkWell(
+              onTap: () => setState(() => _cycleDetailsExpanded = !isExpanded),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 14,
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.water_drop_outlined,
+                      size: 20,
+                      color: cycleAccent,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Cycle details',
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                              color: colorScheme.onSurface,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            subtitle,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: colorScheme.secondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Icon(
+                      isExpanded ? Icons.expand_less : Icons.expand_more,
+                      color: colorScheme.secondary,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          if (isExpanded)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              child: Column(
+                children: [
+                  Divider(
+                    height: 1,
+                    color: colorScheme.outline.withValues(alpha: 0.6),
+                  ),
+                  const SizedBox(height: 14),
+                  _buildCycleFields(context, cycleAccent, selectedFill),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCycleFields(
+    BuildContext context,
+    Color cycleAccent,
+    Color selectedFill,
+  ) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildFieldLabel(
+          context,
+          Icons.water_drop_outlined,
+          'Menstrual flow',
+          cycleAccent,
+        ),
+        const SizedBox(height: 8),
+        _buildChipWrap<String>(
+          values: _flowOptions,
+          isSelected: (v) => v == _flow,
+          // Tapping the selected option deselects it; tapping another
+          // moves the single selection. Never multi-select.
+          onTap: (v) => setState(() => _flow = _flow == v ? null : v),
+          labelOf: _capitalize,
+          selectedFill: selectedFill,
+        ),
+        const SizedBox(height: 16),
+        _buildFieldLabel(
+          context,
+          Icons.opacity_outlined,
+          'Discharge',
+          cycleAccent,
+        ),
+        const SizedBox(height: 8),
+        _buildChipWrap<DischargeOption>(
+          values: kDischargeOptions,
+          isSelected: (d) => d.id == _discharge,
+          onTap: (d) =>
+              setState(() => _discharge = _discharge == d.id ? null : d.id),
+          labelOf: (d) => d.label,
+          selectedFill: selectedFill,
+        ),
+      ],
     );
   }
 
@@ -479,12 +661,14 @@ class _SymptomLoggerScreenState extends ConsumerState<SymptomLoggerScreen> {
       children: [
         Icon(icon, size: 18, color: iconColor ?? colorScheme.secondary),
         const SizedBox(width: 6),
-        Text(
-          label,
-          style: TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w600,
-            color: colorScheme.onSurface,
+        Flexible(
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+              color: colorScheme.onSurface,
+            ),
           ),
         ),
       ],
@@ -510,30 +694,50 @@ class _SymptomLoggerScreenState extends ConsumerState<SymptomLoggerScreen> {
           Builder(
             builder: (context) {
               final selected = isSelected(value);
-              return GestureDetector(
-                onTap: () => onTap(value),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 150),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 10,
-                  ),
-                  decoration: BoxDecoration(
-                    color: selected ? selectedFill : colorScheme.surface,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(
-                      color: selected ? selectedFill : colorScheme.outline,
-                      width: selected ? 1.5 : 1,
+              final foreground =
+                  selected &&
+                      ThemeData.estimateBrightnessForColor(selectedFill) ==
+                          Brightness.dark
+                  ? Colors.white
+                  : selected
+                  ? Colors.black
+                  : colorScheme.onSurface;
+              return Semantics(
+                button: true,
+                selected: selected,
+                child: GestureDetector(
+                  onTap: () => onTap(value),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 150),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
                     ),
-                  ),
-                  child: Text(
-                    labelOf(value),
-                    style: TextStyle(
-                      color: selected ? Colors.white : colorScheme.onSurface,
-                      fontWeight: selected
-                          ? FontWeight.w600
-                          : FontWeight.normal,
-                      fontSize: 13,
+                    decoration: BoxDecoration(
+                      color: selected ? selectedFill : colorScheme.surface,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                        color: selected ? selectedFill : colorScheme.outline,
+                        width: selected ? 1.5 : 1,
+                      ),
+                    ),
+                    child: Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 6,
+                      children: [
+                        if (selected)
+                          Icon(Icons.check, size: 14, color: foreground),
+                        Text(
+                          labelOf(value),
+                          style: TextStyle(
+                            color: foreground,
+                            fontWeight: selected
+                                ? FontWeight.w600
+                                : FontWeight.normal,
+                            fontSize: 13,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
@@ -577,7 +781,7 @@ class _SymptomLoggerScreenState extends ConsumerState<SymptomLoggerScreen> {
                 : null,
           ),
           Text(
-            severity.toString(),
+            severity == 0 ? 'Unrated' : severity.toString(),
             style: TextStyle(
               fontSize: 14,
               fontWeight: FontWeight.bold,
@@ -591,6 +795,32 @@ class _SymptomLoggerScreenState extends ConsumerState<SymptomLoggerScreen> {
                 : null,
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _SummaryBadge extends StatelessWidget {
+  final String label;
+
+  const _SummaryBadge({required this.label});
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: scheme.primary.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w600,
+          color: scheme.primary,
+        ),
       ),
     );
   }

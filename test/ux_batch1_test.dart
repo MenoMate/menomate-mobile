@@ -14,7 +14,7 @@ import 'package:menomate_mobile/screens/tabs/assistant_tab.dart';
 import 'package:menomate_mobile/screens/tabs/history_tab.dart';
 import 'package:menomate_mobile/screens/tabs/home_tab.dart';
 import 'package:menomate_mobile/widgets/daily_insight_card.dart';
-import 'package:menomate_mobile/widgets/device_telemetry_card.dart';
+import 'package:menomate_mobile/widgets/wearable_entry_card.dart';
 import 'package:table_calendar/table_calendar.dart';
 
 class _FixedProfileNotifier extends ProfileNotifier {
@@ -95,7 +95,7 @@ void main() {
     );
 
     expect(find.byType(FloatingActionButton), findsNothing);
-    expect(find.byType(DeviceTelemetryCard), findsOneWidget);
+    expect(find.byType(WearableEntryCard), findsOneWidget);
     // Period logging (the lawful Home action) is untouched.
     expect(find.text('Log Period Ended Today'), findsOneWidget);
   });
@@ -473,8 +473,15 @@ void main() {
     // Redundant quick action / pill buttons removed from HomeTab.
     expect(find.text('View Calendar'), findsNothing);
     expect(find.text('Calendar'), findsNothing);
-    // Ended status keeps facts, singular day count.
-    expect(find.text('Period ended Sep 5 · 5 days'), findsOneWidget);
+    // Separated Next-period estimate and Last recorded period end date.
+    expect(find.text('Next-period estimate'), findsOneWidget);
+    expect(find.text('Last recorded period'), findsOneWidget);
+    expect(find.text('Last period ended Sep 5'), findsOneWidget);
+    // Duration lives inside Cycle details, not on the main view.
+    expect(find.text('5 days'), findsNothing);
+    await tester.tap(find.text('Cycle details'));
+    await tester.pumpAndSettle();
+    expect(find.text('5 days'), findsOneWidget);
   });
 
   // Items 7/8/9(test 8,9): insight fetched once, reused, offline-safe.

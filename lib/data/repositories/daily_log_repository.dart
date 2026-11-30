@@ -1,4 +1,5 @@
 import 'package:drift/drift.dart';
+import 'package:flutter/foundation.dart';
 
 import '../../models/daily_log.dart';
 import '../../services/api_service.dart';
@@ -12,6 +13,7 @@ import '../sync_policy.dart';
 class DailyLogRepository {
   final AppDatabase db;
   final ApiService api;
+  final _pushes = <(String, String), Future<DataState<DailyLogResponse?>>>{};
 
   DailyLogRepository(this.db, this.api);
 
@@ -25,6 +27,55 @@ class DailyLogRepository {
     return (db.select(
       db.localSymptoms,
     )..where((t) => t.userId.equals(userId) & t.logDate.equals(isoDate))).get();
+  }
+
+  /// Checks for saved logs without loading the rows and their symptoms.
+  Future<bool> hasLocalLogsOnOrBefore(String userId, String date) async {
+    final row =
+        await (db.select(db.localDailyLogs)
+              ..where(
+                (t) =>
+                    t.userId.equals(userId) &
+                    t.logDate.isSmallerOrEqualValue(date),
+              )
+              ..limit(1))
+            .getSingleOrNull();
+    return row != null;
+  }
+
+  /// Reads all local daily logs within [days] back from today (inclusive),
+  /// assembled with their symptom children. Pure local Drift read for
+  /// offline-first Insights & pattern charts.
+  Future<List<DailyLogResponse>> loadRecentLocalLogs(
+    String userId, {
+    int days = 90,
+  }) async {
+    final now = DateTime.now();
+    final cutoff = toIsoDate(
+      DateTime(now.year, now.month, now.day - (days - 1)),
+    );
+    final rows =
+        await (db.select(db.localDailyLogs)
+              ..where(
+                (t) =>
+                    t.userId.equals(userId) &
+                    t.logDate.isBiggerOrEqualValue(cutoff),
+              )
+              ..orderBy([(t) => OrderingTerm.asc(t.logDate)]))
+            .get();
+    if (rows.isEmpty) return const [];
+    final symptoms =
+        await (db.select(db.localSymptoms)..where(
+              (t) =>
+                  t.userId.equals(userId) &
+                  t.logDate.isBiggerOrEqualValue(cutoff),
+            ))
+            .get();
+    final byDate = <String, List<LocalSymptom>>{};
+    for (final s in symptoms) {
+      byDate.putIfAbsent(s.logDate, () => []).add(s);
+    }
+    return [for (final r in rows) _assemble(r, byDate[r.logDate] ?? const [])];
   }
 
   DailyLogResponse _assemble(LocalDailyLog row, List<LocalSymptom> symptoms) {
@@ -115,52 +166,67 @@ class DailyLogRepository {
     );
   }
 
-  /// Local-first read: local row renders immediately; remote refresh
-  /// replaces it when reachable. 404 with no local row is genuine no-data;
-  /// transport failure with no local row is [Unavailable], never no-data.
+  Future<(LocalDailyLog?, List<LocalSymptom>)> _snapshot(
+    String userId,
+    String isoDate,
+  ) async {
+    final row = await _localRow(userId, isoDate);
+    return (
+      row,
+      row == null
+          ? const <LocalSymptom>[]
+          : await _localSymptoms(userId, isoDate),
+    );
+  }
+
+  bool _sameSnapshot(
+    (LocalDailyLog?, List<LocalSymptom>) before,
+    (LocalDailyLog?, List<LocalSymptom>) after,
+  ) => before.$1 == after.$1 && listEquals(before.$2, after.$2);
+
+  DataState<DailyLogResponse?> _state(
+    (LocalDailyLog?, List<LocalSymptom>) snapshot, {
+    bool cached = false,
+    String? message,
+  }) {
+    final (row, symptoms) = snapshot;
+    if (row == null) {
+      return message == null ? const NoData() : Unavailable(message);
+    }
+    final log = _assemble(row, symptoms);
+    return switch (row.syncState) {
+      SyncState.pending => PendingSync(log),
+      SyncState.conflict => ConflictState(
+        log,
+        message ?? 'This entry needs review.',
+      ),
+      SyncState.synced => cached ? Cached(log, row.updatedAt) : Fresh(log),
+    };
+  }
+
+  /// Refreshes only when the local snapshot has stayed synced and unchanged.
   Future<DataState<DailyLogResponse?>> loadLog(
     String userId,
     String isoDate,
   ) async {
-    final local = await _localRow(userId, isoDate);
-    if (local == null) {
-      try {
-        final remote = await api.fetchDailyLog(isoDate);
-        if (remote == null) return const NoData();
-        await _storeFromResponse(userId, remote, SyncState.synced);
-        return Fresh(remote);
-      } on NetworkUnavailable catch (e) {
-        return Unavailable(e.message);
-      } on ServerError catch (e) {
-        return Unavailable(e.message);
-      } on AuthFailure {
-        rethrow;
-      } on Conflict {
-        return const Unavailable('Server rejected the request.');
-      }
+    final before = await db.transaction(() => _snapshot(userId, isoDate));
+    if (before.$1 != null && before.$1!.syncState != SyncState.synced) {
+      return _state(before);
     }
-    final symptoms = await _localSymptoms(userId, isoDate);
-    final view = _assemble(local, symptoms);
     try {
       final remote = await api.fetchDailyLog(isoDate);
-      if (remote == null) {
-        // Server has no record but local does (pending write): keep local.
-        if (local.syncState == SyncState.conflict) {
-          return ConflictState(view, 'This entry needs review.');
+      return await db.transaction(() async {
+        final current = await _snapshot(userId, isoDate);
+        if (!_sameSnapshot(before, current) || remote == null) {
+          return _state(current, cached: remote == null);
         }
-        if (local.syncState == SyncState.pending) return PendingSync(view);
-        return Cached(view, local.updatedAt);
-      }
-      await _storeFromResponse(userId, remote, SyncState.synced);
-      final fresh = await _localRow(userId, isoDate);
-      final freshSymptoms = await _localSymptoms(userId, isoDate);
-      return Fresh(_assemble(fresh!, freshSymptoms));
-    } on ApiError {
-      if (local.syncState == SyncState.conflict) {
-        return ConflictState(view, 'This entry needs review.');
-      }
-      if (local.syncState == SyncState.pending) return PendingSync(view);
-      return Cached(view, local.updatedAt);
+        await _storeFromResponse(userId, remote, SyncState.synced);
+        return Fresh(remote);
+      });
+    } on ApiError catch (error) {
+      final current = await db.transaction(() => _snapshot(userId, isoDate));
+      if (error is AuthFailure && current.$1 == null) rethrow;
+      return _state(current, cached: true, message: error.message);
     }
   }
 
@@ -190,14 +256,7 @@ class DailyLogRepository {
     String userId,
     String isoDate,
   ) async {
-    final local = await _localRow(userId, isoDate);
-    if (local == null) return const NoData();
-    final view = _assemble(local, await _localSymptoms(userId, isoDate));
-    if (local.syncState == SyncState.conflict) {
-      return ConflictState(view, 'This entry needs review.');
-    }
-    if (local.syncState == SyncState.pending) return PendingSync(view);
-    return Fresh(view);
+    return db.transaction(() async => _state(await _snapshot(userId, isoDate)));
   }
 
   /// Local-first save: persists locally (pending) before any network
@@ -210,26 +269,89 @@ class DailyLogRepository {
   }) async {
     final isoDate = payload.logDate ?? todayIso();
     await _storeLocal(userId, payload, SyncState.pending);
-    if (localOnly) {
-      final row = await _localRow(userId, isoDate);
-      final view = _assemble(row!, await _localSymptoms(userId, isoDate));
-      return PendingSync(view);
-    }
+    final result = localOnly
+        ? await loadLogLocal(userId, isoDate)
+        : await _push(userId, isoDate);
+    return switch (result) {
+      Fresh(data: final log?) => Fresh(log),
+      PendingSync(data: final log?) => PendingSync(log),
+      ConflictState(data: final log?, message: final message) => ConflictState(
+        log,
+        message,
+      ),
+      _ => const Unavailable('This entry is no longer available.'),
+    };
+  }
+
+  Future<DataState<DailyLogResponse?>> _push(
+    String userId,
+    String isoDate,
+  ) async {
+    final key = (userId, isoDate);
+    final previous = _pushes[key];
+    final operation = _pushAfter(previous, userId, isoDate);
+    _pushes[key] = operation;
     try {
-      final remote = await api.upsertDailyLog(payload);
-      await _storeFromResponse(userId, remote, SyncState.synced);
-      return Fresh(remote);
-    } on ApiError catch (e) {
-      final row = await _localRow(userId, isoDate);
-      final view = _assemble(row!, await _localSymptoms(userId, isoDate));
-      final outcome = classifySyncError(e);
-      if (e is AuthFailure) rethrow;
-      if (outcome == SyncOutcome.conflict) {
-        await _markState(userId, isoDate, SyncState.conflict);
-        return ConflictState(view, e.message);
-      }
-      return PendingSync(view);
+      return await operation;
+    } finally {
+      if (identical(_pushes[key], operation)) _pushes.remove(key);
     }
+  }
+
+  Future<DataState<DailyLogResponse?>> _pushAfter(
+    Future<DataState<DailyLogResponse?>>? previous,
+    String userId,
+    String isoDate,
+  ) async {
+    if (previous != null) {
+      try {
+        await previous;
+      } on AuthFailure {
+        // The next attempt may use a refreshed session.
+      }
+    }
+    final before = await db.transaction(() => _snapshot(userId, isoDate));
+    final row = before.$1;
+    if (row == null || row.syncState != SyncState.pending) {
+      return _state(before);
+    }
+
+    final log = _assemble(row, before.$2);
+    DailyLogResponse? remote;
+    ApiError? failure;
+    try {
+      remote = await api.upsertDailyLog(
+        DailyLogCreate(
+          logDate: isoDate,
+          pain: log.pain,
+          mood: log.mood,
+          discharge: log.discharge,
+          flow: log.flow,
+          symptoms: log.symptoms,
+          notes: log.notes,
+        ),
+      );
+    } on AuthFailure {
+      rethrow;
+    } on ApiError catch (error) {
+      failure = error;
+    }
+
+    return db.transaction(() async {
+      final current = await _snapshot(userId, isoDate);
+      if (!_sameSnapshot(before, current)) return _state(current);
+      if (remote != null) {
+        await _storeFromResponse(userId, remote, SyncState.synced);
+        return Fresh(remote);
+      }
+      if (failure != null &&
+          classifySyncError(failure) == SyncOutcome.conflict) {
+        final message = failure.message;
+        await _markState(userId, isoDate, SyncState.conflict);
+        return ConflictState(log, message);
+      }
+      return PendingSync(log);
+    });
   }
 
   /// Local symptom-pattern counts: number of logged days per symptom type.
@@ -265,29 +387,10 @@ class DailyLogRepository {
               ..orderBy([(t) => OrderingTerm.asc(t.logDate)]))
             .get();
     for (final row in pending) {
-      final symptoms = await _localSymptoms(userId, row.logDate);
       try {
-        final remote = await api.upsertDailyLog(
-          DailyLogCreate(
-            logDate: row.logDate,
-            pain: row.pain,
-            mood: parseMoods(row.mood),
-            discharge: row.discharge,
-            flow: row.flow,
-            symptoms: [
-              for (final s in symptoms)
-                SymptomItem(symptomType: s.symptomType, severity: s.severity),
-            ],
-            notes: row.notes,
-          ),
-        );
-        await _storeFromResponse(userId, remote, SyncState.synced);
-      } on ApiError catch (e) {
-        final outcome = classifySyncError(e);
-        if (outcome == SyncOutcome.conflict) {
-          await _markState(userId, row.logDate, SyncState.conflict);
-          continue;
-        }
+        final result = await _push(userId, row.logDate);
+        if (result is PendingSync) return;
+      } on AuthFailure {
         return;
       }
     }

@@ -106,7 +106,7 @@ void main() {
     );
 
     expect(
-      find.text('Period ended ${DateFormat('MMM d').format(todayDay)} · 1 day'),
+      find.text('Last period ended ${DateFormat('MMM d').format(todayDay)}'),
       findsOneWidget,
     );
     // No Flutter-side conversion to FOLLICULAR occurred.
@@ -135,7 +135,7 @@ void main() {
       ),
     );
 
-    expect(find.text('Period ended Aug 5 · 5 days'), findsOneWidget);
+    expect(find.text('Last period ended Aug 5'), findsOneWidget);
     expect(find.text('Follicular'), findsOneWidget);
   });
 
@@ -159,7 +159,7 @@ void main() {
       ),
     );
 
-    expect(find.text('Period ended Aug 3 · 3 days'), findsOneWidget);
+    expect(find.text('Last period ended Aug 3'), findsOneWidget);
     expect(find.text('Menstrual'), findsOneWidget);
   });
 
@@ -184,7 +184,7 @@ void main() {
       ),
     );
 
-    expect(find.text('Period ended Aug 3 · 3 days'), findsOneWidget);
+    expect(find.text('Last period ended Aug 3'), findsOneWidget);
     expect(find.text('Menstrual'), findsOneWidget);
   });
 
@@ -260,6 +260,6 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Period in progress'), findsNothing);
-    expect(find.textContaining('Period ended'), findsNothing);
+    expect(find.textContaining('Last period ended'), findsNothing);
   });
 }

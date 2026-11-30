@@ -20,8 +20,16 @@ void main() {
   // Mirrors backend SUPPORTED_SYMPTOM_IDS (pinned by
   // test_logs.py::test_symptom_catalog_ids_stable — update together).
   const backendSymptomIds = {
-    'cramps', 'headache', 'back_pain', 'nausea', 'bloating', 'low_energy',
-    'breast_tenderness', 'acne', 'sleep_difficulty', 'appetite_change',
+    'cramps',
+    'headache',
+    'back_pain',
+    'nausea',
+    'bloating',
+    'low_energy',
+    'breast_tenderness',
+    'acne',
+    'sleep_difficulty',
+    'appetite_change',
     'dizziness',
   };
 
@@ -54,11 +62,17 @@ void main() {
 
     test('mood serializes as a list; empty means omitted', () {
       expect(
-        DailyLogCreate(logDate: '2026-09-10', mood: ['happy', 'calm']).toJson()['mood'],
+        DailyLogCreate(
+          logDate: '2026-09-10',
+          mood: ['happy', 'calm'],
+        ).toJson()['mood'],
         ['happy', 'calm'],
       );
       expect(
-        DailyLogCreate(logDate: '2026-09-10', mood: []).toJson().containsKey('mood'),
+        DailyLogCreate(
+          logDate: '2026-09-10',
+          mood: [],
+        ).toJson().containsKey('mood'),
         isFalse,
       );
       expect(
@@ -88,7 +102,7 @@ void main() {
       final json = payload.toJson();
       expect(json['discharge'], 'creamy');
       expect(json['symptoms'], [
-        {'symptom_type': 'cramps', 'severity': 6}
+        {'symptom_type': 'cramps', 'severity': 6},
       ]);
     });
 
@@ -107,38 +121,40 @@ void main() {
   });
 
   group('repository persistence + sync', () {
-    test('save/load round-trips symptoms, severity, discharge, null pain',
-        () async {
-      final db = AppDatabase.memory();
-      addTearDown(db.close);
-      final api = FakeApiService();
-      final repo = DailyLogRepository(db, api);
+    test(
+      'save/load round-trips symptoms, severity, discharge, null pain',
+      () async {
+        final db = AppDatabase.memory();
+        addTearDown(db.close);
+        final api = FakeApiService();
+        final repo = DailyLogRepository(db, api);
 
-      final state = await repo.saveLog(
-        'user-a',
-        DailyLogCreate(
-          logDate: '2026-09-10',
-          mood: ['tired'],
-          flow: 'light',
-          discharge: 'creamy',
-          symptoms: const [
-            SymptomItem(symptomType: 'cramps', severity: 6),
-            SymptomItem(symptomType: 'headache', severity: 3),
-          ],
-        ),
-      );
-      expect(state, isA<Fresh<DailyLogResponse>>());
+        final state = await repo.saveLog(
+          'user-a',
+          DailyLogCreate(
+            logDate: '2026-09-10',
+            mood: ['tired'],
+            flow: 'light',
+            discharge: 'creamy',
+            symptoms: const [
+              SymptomItem(symptomType: 'cramps', severity: 6),
+              SymptomItem(symptomType: 'headache', severity: 3),
+            ],
+          ),
+        );
+        expect(state, isA<Fresh<DailyLogResponse>>());
 
-      final loaded = await repo.loadLog('user-a', '2026-09-10');
-      final log = loaded.dataOrNull!;
-      expect(log.pain, isNull);
-      expect(log.discharge, 'creamy');
-      expect(log.mood, ['tired']);
-      expect(
-        {for (final s in log.symptoms) s.symptomType: s.severity},
-        {'cramps': 6, 'headache': 3},
-      );
-    });
+        final loaded = await repo.loadLog('user-a', '2026-09-10');
+        final log = loaded.dataOrNull!;
+        expect(log.pain, isNull);
+        expect(log.discharge, 'creamy');
+        expect(log.mood, ['tired']);
+        expect(
+          {for (final s in log.symptoms) s.symptomType: s.severity},
+          {'cramps': 6, 'headache': 3},
+        );
+      },
+    );
 
     test('sync payload carries symptoms to the server', () async {
       final db = AppDatabase.memory();
@@ -180,10 +196,9 @@ void main() {
         ),
       );
       final loaded = await repo.loadLog('user-a', '2026-09-10');
-      expect(
-        loaded.dataOrNull!.symptoms.map((s) => s.symptomType).toList(),
-        ['headache'],
-      );
+      expect(loaded.dataOrNull!.symptoms.map((s) => s.symptomType).toList(), [
+        'headache',
+      ]);
     });
 
     test('offline save stays pending with full content', () async {
@@ -213,15 +228,21 @@ void main() {
       final repo = DailyLogRepository(db, api);
 
       await repo.saveLog(
-          'user-a',
-          DailyLogCreate(
-              logDate: '2026-09-10', mood: ['happy', 'calm'], flow: 'light'));
+        'user-a',
+        DailyLogCreate(
+          logDate: '2026-09-10',
+          mood: ['happy', 'calm'],
+          flow: 'light',
+        ),
+      );
       var loaded = await repo.loadLog('user-a', '2026-09-10');
       expect(loaded.dataOrNull!.mood, ['happy', 'calm']);
       expect(loaded.dataOrNull!.flow, 'light');
 
       await repo.saveLog(
-          'user-a', DailyLogCreate(logDate: '2026-09-10', pain: 2));
+        'user-a',
+        DailyLogCreate(logDate: '2026-09-10', pain: 2),
+      );
       loaded = await repo.loadLog('user-a', '2026-09-10');
       // Full-replace upsert: omitted optionals clear to unset (null),
       // never to a synthetic "none" value.
@@ -237,7 +258,9 @@ void main() {
       final repo = DailyLogRepository(db, api);
 
       // Simulate a pre-list row written by an older client.
-      await db.into(db.localDailyLogs).insert(
+      await db
+          .into(db.localDailyLogs)
+          .insert(
             LocalDailyLogsCompanion.insert(
               userId: 'user-a',
               logDate: '2026-09-10',
@@ -266,7 +289,10 @@ void main() {
     }
 
     Future<void> pumpLogger(
-        WidgetTester tester, AppDatabase db, FakeApiService api) async {
+      WidgetTester tester,
+      AppDatabase db,
+      FakeApiService api,
+    ) async {
       tester.view.physicalSize = const Size(800, 2000);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -284,8 +310,9 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('mood multi-select toggles independently; empty is valid',
-        (tester) async {
+    testWidgets('mood multi-select toggles independently; empty is valid', (
+      tester,
+    ) async {
       final db = AppDatabase.memory();
       addTearDown(db.close);
       await pumpLogger(tester, db, FakeApiService());
@@ -307,8 +334,9 @@ void main() {
       expect(parseMoods(row.mood), isNull);
     });
 
-    testWidgets('flow single-select replaces; reselect deselects; no None',
-        (tester) async {
+    testWidgets('flow single-select replaces; reselect deselects; no None', (
+      tester,
+    ) async {
       final db = AppDatabase.memory();
       addTearDown(db.close);
       await pumpLogger(tester, db, FakeApiService());
@@ -316,6 +344,7 @@ void main() {
       // No "None" option exists anywhere on the reworked screen.
       expect(find.text('None'), findsNothing);
 
+      await tapVisible(tester, find.text('Cycle details'));
       await tapVisible(tester, find.text('Light'));
       await tapVisible(tester, find.text('Heavy'));
       await tapSave(tester);
@@ -335,13 +364,20 @@ void main() {
       expect(row.flow, isNull);
     });
 
-    testWidgets('discharge single-select uses qualitative vocabulary',
-        (tester) async {
+    testWidgets('discharge single-select uses qualitative vocabulary', (
+      tester,
+    ) async {
       final db = AppDatabase.memory();
       addTearDown(db.close);
       await pumpLogger(tester, db, FakeApiService());
+      await tapVisible(tester, find.text('Cycle details'));
 
-      for (final label in ['Sticky', 'Creamy', 'Watery', 'Slippery / Stretchy']) {
+      for (final label in [
+        'Sticky',
+        'Creamy',
+        'Watery',
+        'Slippery / Stretchy',
+      ]) {
         expect(find.text(label), findsOneWidget);
       }
       // Old amount vocabulary is gone, and no None option exists.
@@ -362,14 +398,15 @@ void main() {
       expect(row.discharge, isNull);
     });
 
-    testWidgets('pain slider sets exact value; Clear returns to unset',
-        (tester) async {
+    testWidgets('pain slider sets exact value; Clear returns to unset', (
+      tester,
+    ) async {
       final db = AppDatabase.memory();
       addTearDown(db.close);
       await pumpLogger(tester, db, FakeApiService());
 
       expect(find.text('Not logged'), findsOneWidget);
-      expect(find.text('Clear'), findsNothing);
+      expect(find.text('Clear pain'), findsNothing);
 
       final slider = find.byType(Slider);
       expect(slider, findsOneWidget);
@@ -380,10 +417,12 @@ void main() {
       Future<void> tapSliderAtSix() async {
         final sliderSize = tester.getSize(slider);
         final sliderCenter = tester.getCenter(slider);
-        await tester.tapAt(Offset(
-          sliderCenter.dx - sliderSize.width / 2 + sliderSize.width * 0.6,
-          sliderCenter.dy,
-        ));
+        await tester.tapAt(
+          Offset(
+            sliderCenter.dx - sliderSize.width / 2 + sliderSize.width * 0.6,
+            sliderCenter.dy,
+          ),
+        );
         await tester.pump();
       }
 
@@ -395,7 +434,7 @@ void main() {
 
       // Saved pain remains active after create so Clear is already visible;
       // tapping Clear returns to unset (badge back to "Not logged").
-      await tapVisible(tester, find.text('Clear'));
+      await tapVisible(tester, find.text('Clear pain'));
       await tapSave(tester);
 
       row = await (db.select(db.localDailyLogs)).getSingle();
@@ -403,8 +442,9 @@ void main() {
       expect(find.text('Not logged'), findsOneWidget);
     });
 
-    testWidgets('symptom select + severity stepper + discharge persist',
-        (tester) async {
+    testWidgets('symptom select + severity stepper + discharge persist', (
+      tester,
+    ) async {
       final db = AppDatabase.memory();
       addTearDown(db.close);
       final api = FakeApiService();
@@ -417,6 +457,7 @@ void main() {
       // Severity stepper appears for the selected symptom.
       await tapVisible(tester, find.byIcon(Icons.add_circle_outline).first);
       await tapVisible(tester, find.byIcon(Icons.add_circle_outline).first);
+      await tapVisible(tester, find.text('Cycle details'));
       await tapVisible(tester, find.text('Creamy'));
       await tapSave(tester);
 
@@ -429,8 +470,9 @@ void main() {
       expect(row.discharge, 'creamy');
     });
 
-    testWidgets('narrow layout: no overflow, chips wrap, save reachable',
-        (tester) async {
+    testWidgets('narrow layout: no overflow, chips wrap, save reachable', (
+      tester,
+    ) async {
       final db = AppDatabase.memory();
       addTearDown(db.close);
       tester.view.physicalSize = const Size(360, 800);
@@ -452,6 +494,7 @@ void main() {
       expect(tester.takeException(), isNull);
 
       // Long labels wrap without overflow; every section is present.
+      await tapVisible(tester, find.text('Cycle details'));
       expect(find.text('Slippery / Stretchy'), findsOneWidget);
       expect(find.text('Daily Check-In'), findsOneWidget);
 

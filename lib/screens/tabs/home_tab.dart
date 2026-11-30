@@ -1,16 +1,17 @@
+import '../../core/format.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../data/sync_policy.dart';
-import '../../core/format.dart';
 import '../../core/theme.dart';
 import '../../providers/profile_provider.dart';
 import '../../providers/cycle_provider.dart';
 import '../../widgets/offline_banner.dart';
 import '../../widgets/guest_adoption_card.dart';
 import '../../widgets/symptom_logger_card.dart';
-import '../../widgets/device_telemetry_card.dart';
+import '../../widgets/wearable_entry_card.dart';
 import '../../widgets/period_tracker_button.dart';
 import '../../widgets/interactive_cycle_ring.dart';
 import '../../widgets/daily_insight_card.dart';
@@ -213,6 +214,7 @@ class HomeTab extends ConsumerWidget {
                   // is ongoing or has ended, from stored start/end facts.
                   // It derives no phase, prediction, or confidence.
                   String? periodStatus;
+                  int? lastPeriodDays;
                   if (cycleData.hasData &&
                       cycleData.latestPeriodStart != null) {
                     if (cycleData.isOngoing) {
@@ -221,14 +223,19 @@ class HomeTab extends ConsumerWidget {
                       final start = cycleData.latestPeriodStart!;
                       final end = cycleData.latestPeriodEnd!;
                       final endDay = DateTime(end.year, end.month, end.day);
-                      final days = DateTime.utc(end.year, end.month, end.day)
+                      lastPeriodDays =
+                          DateTime.utc(end.year, end.month, end.day)
                               .difference(
-                                DateTime.utc(start.year, start.month, start.day),
+                                DateTime.utc(
+                                  start.year,
+                                  start.month,
+                                  start.day,
+                                ),
                               )
                               .inDays +
                           1;
                       periodStatus =
-                          'Period ended ${DateFormat('MMM d').format(endDay)} · ${formatDayCount(days, 'day')}';
+                          'Last period ended ${DateFormat('MMM d').format(endDay)}';
                     }
                   }
 
@@ -257,120 +264,173 @@ class HomeTab extends ConsumerWidget {
                     child: Column(
                       children: [
                         SyncStatusChip(state: cycleState),
-                        // Cycle ring: Day N + server phase stay dominant.
-                        // No fake 28-day default: the progress arc needs a
-                        // real length. A known day still renders its labels;
-                        // a fully unknown position renders an unknown state.
-                        Builder(
-                          builder: (context) {
-                            final cycleLength =
-                                cycleData.averageCycleLength ??
-                                cycleData.predictedCycleLength;
-                            final currentDay = cycleData.currentCycleDay;
-                            if (currentDay == null) {
-                              return Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 24,
-                                  horizontal: 16,
-                                ),
-                                child: Text(
-                                  'Not enough data yet — log more periods to see your cycle ring.',
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    color: colorScheme.secondary,
-                                    height: 1.4,
+                        if (cycleData.currentCycleDay case final day?)
+                          InteractiveCycleRing(
+                            phase: cycleData.phase,
+                            currentDay: day,
+                            cycleLength:
+                                cycleState is PendingSync ||
+                                    cycleState is ConflictState
+                                ? 0
+                                : cycleData.predictedCycleLength ?? 0,
+                            periodLength:
+                                cycleData.averagePeriodLength ??
+                                profileAsync
+                                    .value
+                                    ?.dataOrNull
+                                    ?.usualPeriodDays ??
+                                5,
+                            onPhaseInfoTap: () => showPhaseInfoSheet(context),
+                          )
+                        else
+                          const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 24),
+                            child: Text(
+                              'Log a period start to see your cycle day.',
+                              textAlign: TextAlign.center,
+                            ),
+                          ),
+                        const SizedBox(height: 14),
+
+                        // Separated Next-period estimate vs Last recorded period.
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 10,
+                          ),
+                          decoration: BoxDecoration(
+                            color: colorScheme.onSurface.withValues(
+                              alpha: 0.03,
+                            ),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: colorScheme.outline.withValues(alpha: 0.7),
+                            ),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 2),
+                                    child: Icon(
+                                      Icons.auto_awesome_outlined,
+                                      size: 15,
+                                      color: colorScheme.tertiary,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          cycleData.predictionSource ==
+                                                  'user_logged'
+                                              ? 'Logged next period'
+                                              : 'Next-period estimate',
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w600,
+                                            color: colorScheme.secondary,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text.rich(
+                                          TextSpan(
+                                            children: [
+                                              TextSpan(text: nextPeriodMain),
+                                              if (nextPeriodSuffix != null)
+                                                TextSpan(
+                                                  text: ' · $nextPeriodSuffix',
+                                                  style: TextStyle(
+                                                    fontSize: 12,
+                                                    color: colorScheme.secondary
+                                                        .withValues(alpha: 0.8),
+                                                    fontWeight: FontWeight.w400,
+                                                  ),
+                                                ),
+                                            ],
+                                          ),
+                                          style: TextStyle(
+                                            fontSize: 13,
+                                            color: colorScheme.onSurface,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              if (periodStatus != null) ...[
+                                Divider(
+                                  height: 16,
+                                  color: colorScheme.outline.withValues(
+                                    alpha: 0.5,
                                   ),
                                 ),
-                              );
-                            }
-                            if (cycleLength == null) {
-                              final phaseColor = MenoMateTheme.ringPhaseColor(
-                                isDark: theme.brightness == Brightness.dark,
-                                phase: cycleData.phase,
-                              );
-                              return Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 20,
-                                ),
-                                child: Column(
+                                Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Text(
-                                      'Day $currentDay',
-                                      style: TextStyle(
-                                        fontSize: 32,
-                                        fontWeight: FontWeight.bold,
-                                        color: colorScheme.onSurface,
+                                    Padding(
+                                      padding: const EdgeInsets.only(top: 2),
+                                      child: Icon(
+                                        Icons.water_drop_outlined,
+                                        size: 15,
+                                        color: colorScheme.primary,
                                       ),
                                     ),
-                                    const SizedBox(height: 8),
-                                    Text(
-                                      formatPhaseLabel(cycleData.phase),
-                                      style: TextStyle(
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.w600,
-                                        color: phaseColor,
-                                        letterSpacing: 1.2,
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            cycleData.isOngoing
+                                                ? 'Current period'
+                                                : 'Last recorded period',
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w600,
+                                              color: colorScheme.secondary,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            periodStatus,
+                                            style: TextStyle(
+                                              fontSize: 13,
+                                              color: colorScheme.onSurface,
+                                              fontWeight: FontWeight.w500,
+                                            ),
+                                          ),
+                                        ],
                                       ),
                                     ),
                                   ],
                                 ),
-                              );
-                            }
-                            return Stack(
-                              alignment: Alignment.center,
-                              children: [
-                                InteractiveCycleRing(
-                                  phase: cycleData.phase,
-                                  currentDay: currentDay,
-                                  cycleLength: cycleLength,
-                                  onPhaseInfoTap: () =>
-                                      showPhaseInfoSheet(context),
-                                ),
                               ],
-                            );
-                          },
-                        ),
-                        const SizedBox(height: 12),
-
-                        // Compact prediction line + subtle confidence suffix.
-                        Text.rich(
-                          TextSpan(
-                            children: [
-                              TextSpan(text: nextPeriodMain),
-                              if (nextPeriodSuffix != null)
-                                TextSpan(
-                                  text: ' · $nextPeriodSuffix',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    color: colorScheme.secondary.withValues(
-                                      alpha: 0.75,
-                                    ),
-                                    fontWeight: FontWeight.w400,
-                                  ),
-                                ),
                             ],
                           ),
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: colorScheme.secondary,
-                            fontWeight: FontWeight.w600,
-                          ),
                         ),
-                        // Tracked period status: quieter secondary line,
-                        // smaller than Day and phase, no phase-color semantics.
-                        if (periodStatus != null) ...[
-                          const SizedBox(height: 4),
+                        if ((cycleState is PendingSync ||
+                                cycleState is ConflictState) &&
+                            cycleData.predictedNextPeriod != null) ...[
+                          const SizedBox(height: 6),
                           Text(
-                            periodStatus,
+                            'Forecast may update after local period changes sync.',
                             textAlign: TextAlign.center,
                             style: TextStyle(
-                              fontSize: 12,
+                              fontSize: 11,
                               color: colorScheme.secondary.withValues(
-                                alpha: 0.85,
+                                alpha: 0.8,
                               ),
-                              fontWeight: FontWeight.w400,
                             ),
                           ),
                         ],
@@ -396,6 +456,29 @@ class HomeTab extends ConsumerWidget {
                             );
                           },
                         ),
+                        const SizedBox(height: 10),
+                        Builder(
+                          builder: (context) {
+                            final profile = profileAsync.value?.dataOrNull;
+                            final usualCycle =
+                                profile?.usualCycleDays ??
+                                (cycleData.predictionSource == 'usual_cycle'
+                                    ? cycleData.predictedCycleLength
+                                    : null);
+                            return _CycleDetailsExpander(
+                              avgCycleDays: cycleData.averageCycleLength,
+                              usualCycleDays: usualCycle,
+                              avgPeriodDays: cycleData.averagePeriodLength,
+                              lastPeriodDays: lastPeriodDays,
+                              isOngoing: cycleData.isOngoing,
+                              recordedCycles: ref
+                                  .watch(cycleListProvider)
+                                  .value
+                                  ?.dataOrNull
+                                  ?.length,
+                            );
+                          },
+                        ),
                       ],
                     ),
                   );
@@ -406,15 +489,33 @@ class HomeTab extends ConsumerWidget {
                     child: CircularProgressIndicator(),
                   ),
                 ),
-                error: (err, _) => Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: colorScheme.surface,
-                    borderRadius: BorderRadius.circular(18),
-                  ),
-                  child: Text('Error loading cycle data: $err'),
-                ),
+                error: (err, _) {
+                  debugPrint('HomeTab cycle load error: $err');
+                  return Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(20),
+                    decoration: BoxDecoration(
+                      color: colorScheme.surface,
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: colorScheme.outline),
+                    ),
+                    child: Column(
+                      children: [
+                        Text(
+                          'Couldn\u2019t load your cycle overview right now.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: colorScheme.secondary),
+                        ),
+                        const SizedBox(height: 10),
+                        OutlinedButton.icon(
+                          onPressed: () => ref.invalidate(currentCycleProvider),
+                          icon: const Icon(Icons.refresh, size: 16),
+                          label: const Text('Retry'),
+                        ),
+                      ],
+                    ),
+                  );
+                },
               ),
 
               const SizedBox(height: 20),
@@ -458,7 +559,7 @@ class HomeTab extends ConsumerWidget {
                 ),
               ),
               const SizedBox(height: 12),
-              const DeviceTelemetryCard(),
+              const WearableEntryCard(),
 
               const SizedBox(height: 32),
             ],
@@ -469,7 +570,190 @@ class HomeTab extends ConsumerWidget {
   }
 }
 
+class _CycleDetailsExpander extends StatelessWidget {
+  final int? avgCycleDays;
+  final int? usualCycleDays;
+  final int? avgPeriodDays;
+  final int? lastPeriodDays;
+  final bool isOngoing;
+  final int? recordedCycles;
 
+  const _CycleDetailsExpander({
+    required this.avgCycleDays,
+    this.usualCycleDays,
+    required this.avgPeriodDays,
+    this.lastPeriodDays,
+    this.isOngoing = false,
+    required this.recordedCycles,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Material(
+      color: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: colorScheme.outline.withValues(alpha: 0.7)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Theme(
+        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+        child: ExpansionTile(
+          tilePadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 0),
+          childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+          title: Row(
+            children: [
+              Flexible(
+                child: Text(
+                  'Cycle details',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: colorScheme.onSurface,
+                  ),
+                ),
+              ),
+              IconButton(
+                icon: const Icon(Icons.info_outline, size: 17),
+                tooltip: 'About cycle stats',
+                color: colorScheme.secondary,
+                style: IconButton.styleFrom(padding: const EdgeInsets.all(8)),
+                onPressed: () => _showCycleDetailsInfoSheet(context),
+              ),
+            ],
+          ),
+          subtitle: Text(
+            'Usual baseline, observed averages & recorded history',
+            style: TextStyle(fontSize: 11, color: colorScheme.secondary),
+          ),
+          children: [
+            _detailRow(
+              label: 'Observed cycle average',
+              caption: 'From your logged period starts',
+              value: avgCycleDays != null
+                  ? '${avgCycleDays}d'
+                  : 'Not enough history',
+              colorScheme: colorScheme,
+            ),
+            const SizedBox(height: 8),
+            _detailRow(
+              label: 'User-entered usual cycle',
+              caption: 'Baseline preference from Settings',
+              value: usualCycleDays != null ? '${usualCycleDays}d' : 'Not set',
+              colorScheme: colorScheme,
+            ),
+            const SizedBox(height: 8),
+            _detailRow(
+              label: 'Observed period average',
+              value: avgPeriodDays != null ? '${avgPeriodDays}d' : '—',
+              colorScheme: colorScheme,
+            ),
+            const SizedBox(height: 8),
+            _detailRow(
+              label: 'Last period duration',
+              value: lastPeriodDays != null
+                  ? formatDayCount(lastPeriodDays!, 'day')
+                  : (isOngoing ? 'In progress' : '—'),
+              colorScheme: colorScheme,
+            ),
+            const SizedBox(height: 8),
+            _detailRow(
+              label: 'Recorded periods',
+              value: recordedCycles != null ? '$recordedCycles' : '—',
+              colorScheme: colorScheme,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _detailRow({
+    required String label,
+    String? caption,
+    required String value,
+    required ColorScheme colorScheme,
+  }) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                  color: colorScheme.onSurface,
+                ),
+              ),
+              if (caption != null)
+                Text(
+                  caption,
+                  style: TextStyle(fontSize: 11, color: colorScheme.secondary),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 12),
+        Text(
+          value,
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: colorScheme.onSurface,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+Future<void> _showCycleDetailsInfoSheet(BuildContext context) {
+  final colorScheme = Theme.of(context).colorScheme;
+  return showModalBottomSheet<void>(
+    context: context,
+    builder: (context) => SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'About cycle stats',
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.bold,
+                color: colorScheme.onSurface,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              'Observed cycle average and observed period average are calculated strictly from your recorded period dates. User-entered usual cycle is the baseline you set in Settings and is used only when fewer than two completed cycles are recorded.',
+              style: TextStyle(
+                fontSize: 14,
+                color: colorScheme.secondary,
+                height: 1.45,
+              ),
+            ),
+            const SizedBox(height: 20),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton(
+                onPressed: () => Navigator.of(context).pop(),
+                child: const Text('Got it'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
 
 /// Calm explainer for the cycle-phase label.
 Future<void> showPhaseInfoSheet(BuildContext context) {

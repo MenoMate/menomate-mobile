@@ -13,6 +13,7 @@ import '../sync_policy.dart';
 class ProfileRepository {
   final AppDatabase db;
   final ApiService api;
+  final _writes = <String, Future<DataState<Profile?>>>{};
 
   ProfileRepository(this.db, this.api);
 
@@ -56,107 +57,83 @@ class ProfileRepository {
         );
   }
 
-  Future<DataState<Profile?>> loadProfile(String userId) async {
-    final local = await _localRow(userId);
-    if (local == null) {
-      try {
-        final remote = await api.fetchProfile();
-        // Fail-closed for empty remote on first load: a nameless remote
-        // row for an existing account must not seed an empty local row
-        // that the router would read as "needs onboarding" forever.
-        // Store it (it is the server truth) — the router's explicit
-        // completion flag still protects existing users — but return it
-        // as-is so callers see the real payload.
-        await _store(remote, SyncState.synced);
-        return Fresh<Profile?>(remote);
-      } on NetworkUnavailable catch (e) {
-        return Unavailable(e.message);
-      } on ServerError catch (e) {
-        return Unavailable(e.message);
-      } on AuthFailure {
-        rethrow;
-      } on Conflict {
-        return const Unavailable('Server rejected the request.');
-      }
+  DataState<Profile?> _state(
+    LocalProfile? row, {
+    bool cached = false,
+    String? message,
+  }) {
+    if (row == null) {
+      return message == null ? const NoData() : Unavailable(message);
     }
-    final view = _assemble(local);
+    final profile = _assemble(row);
+    return switch (row.syncState) {
+      SyncState.pending => PendingSync(profile),
+      SyncState.conflict => ConflictState(
+        profile,
+        message ?? 'Profile needs review.',
+      ),
+      SyncState.synced =>
+        cached ? Cached(profile, row.updatedAt) : Fresh(profile),
+    };
+  }
+
+  Future<DataState<Profile?>> loadProfile(String userId) async {
+    final before = await _localRow(userId);
+    if (before != null && before.syncState != SyncState.synced) {
+      return _state(before);
+    }
     try {
       final remote = await api.fetchProfile();
-      // ROOT-CAUSE FIX: never overwrite a good named local row with a
-      // transient nameless remote payload. A successful fetch with an
-      // empty name (legacy row, partial write, race) previously clobbered
-      // the local name and bounced an existing user into onboarding on
-      // the next redirect. Now the local row wins and the remote is
-      // ignored for storage; the UI keeps serving the cached name.
-      final localHasName = view.name != null && view.name!.trim().isNotEmpty;
-      final remoteHasName =
-          remote.name != null && remote.name!.trim().isNotEmpty;
-      if (localHasName && !remoteHasName) {
-        if (local.syncState == SyncState.conflict) {
-          return ConflictState<Profile?>(view, 'Profile needs review.');
+      return await db.transaction(() async {
+        final current = await _localRow(userId);
+        if (current != before) return _state(current);
+        // Preserve the named profile if a transient empty response arrives.
+        if ((current?.name?.trim().isNotEmpty ?? false) &&
+            !(remote.name?.trim().isNotEmpty ?? false)) {
+          return _state(current, cached: true);
         }
-        if (local.syncState == SyncState.pending) {
-          return PendingSync<Profile?>(view);
-        }
-        return Cached<Profile?>(view, local.updatedAt);
-      }
-      await _store(remote, SyncState.synced);
-      return Fresh<Profile?>(remote);
-    } on ApiError {
-      if (local.syncState == SyncState.conflict) {
-        return ConflictState<Profile?>(view, 'Profile needs review.');
-      }
-      if (local.syncState == SyncState.pending) {
-        return PendingSync<Profile?>(view);
-      }
-      return Cached<Profile?>(view, local.updatedAt);
+        await _store(remote, SyncState.synced);
+        return Fresh(remote);
+      });
+    } on ApiError catch (error) {
+      final current = await _localRow(userId);
+      if (error is AuthFailure && current == null) rethrow;
+      return _state(current, cached: true, message: error.message);
     }
   }
 
-  /// Local-only read for offline tracking: serves the local row without
-  /// ever touching the network. Null row is [NoData] (onboarding not done),
-  /// never an error or an auth prompt. Sync-state mapping mirrors
-  /// [loadProfile] so offline rows honestly report as not-yet-synced.
-  Future<DataState<Profile?>> loadProfileLocal(String userId) async {
-    final local = await _localRow(userId);
-    if (local == null) return const NoData();
-    final view = _assemble(local);
-    if (local.syncState == SyncState.conflict) {
-      return ConflictState<Profile?>(view, 'Profile needs review.');
-    }
-    if (local.syncState == SyncState.pending) {
-      return PendingSync<Profile?>(view);
-    }
-    return Fresh<Profile?>(view);
-  }
+  Future<DataState<Profile?>> loadProfileLocal(String userId) async =>
+      _state(await _localRow(userId));
 
-  /// Applies [payload] locally first (keys present with null clear the
-  /// field), then PATCHes remotely. Stays pending while offline.
+  /// Applies [payload] locally first. Explicit nulls clear the field.
   Future<DataState<Profile>> saveProfile(
     String userId,
     Map<String, dynamic> payload, {
     bool localOnly = false,
   }) async {
-    final local = await _localRow(userId);
-    final merged = _applyPayload(
-      userId,
-      local == null ? null : _assemble(local),
-      payload,
-    );
-    await _store(merged, SyncState.pending);
+    final (merged, expected, patch) = await db.transaction(() async {
+      final local = await _localRow(userId);
+      final merged = _applyPayload(
+        userId,
+        local == null ? null : _assemble(local),
+        payload,
+      );
+      await _store(merged, SyncState.pending);
+      return (
+        merged,
+        await _localRow(userId),
+        local == null || local.syncState == SyncState.synced ? payload : null,
+      );
+    });
     if (localOnly) return PendingSync(merged);
-    try {
-      final remote = await api.patchProfile(payload);
-      await _store(remote, SyncState.synced);
-      return Fresh(remote);
-    } on ApiError catch (e) {
-      if (e is AuthFailure) rethrow;
-      if (classifySyncError(e) == SyncOutcome.conflict) {
-        await _store(merged, SyncState.conflict);
-        return ConflictState(merged, e.message);
-      }
-      return PendingSync(merged);
-    }
+    final result = await _push(userId, expected: expected, patch: patch);
+    return switch (result) {
+      Fresh(data: final profile?) => Fresh(profile),
+      PendingSync(data: final profile?) => PendingSync(profile),
+      ConflictState(data: final profile?, message: final message) =>
+        ConflictState(profile, message),
+      _ => const Unavailable('This profile is no longer available.'),
+    };
   }
 
   /// Persists a successfully completed onboarding profile as the canonical
@@ -200,56 +177,108 @@ class ProfileRepository {
     try {
       final deviceTz = await deviceTimeZoneId();
       if (deviceTz == null || deviceTz.isEmpty) return;
-      final local = await _localRow(userId);
-      if (local?.timezone == deviceTz) return;
+      final timezonePatch = <String, dynamic>{'timezone': deviceTz};
+      final local = await db.transaction(() async {
+        final row = await _localRow(userId);
+        if (row == null ||
+            row.timezone == deviceTz ||
+            row.syncState == SyncState.conflict) {
+          return row;
+        }
+        await _store(
+          _applyPayload(userId, _assemble(row), timezonePatch),
+          SyncState.pending,
+        );
+        return row;
+      });
       if (local == null) {
-        // Fresh login / no local row yet: never stage a synthetic null-filled
-        // Profile (which would overwrite server fields with null on PATCH).
-        // Patch only the timezone directly and hydrate the full row.
-        final remote = await api.patchProfile({'timezone': deviceTz});
-        await _store(remote, SyncState.synced);
-        return;
+        // A timezone-only patch cannot clear fields on a fresh device.
+        await _push(userId, patch: timezonePatch);
+      } else if (local.timezone != deviceTz &&
+          local.syncState != SyncState.conflict) {
+        await syncPending(userId);
       }
-      final merged = _applyPayload(
-        userId,
-        _assemble(local),
-        {'timezone': deviceTz},
-      );
-      await _store(merged, SyncState.pending);
-      await syncPending(userId);
     } catch (_) {
       // Best-effort only.
     }
   }
 
-  /// Pushes the single pending profile row, if any. A null timezone is
-  /// omitted (never cleared remotely): the client only ever sets the zone
-  /// from the device and must not wipe a value stored by another device.
   Future<void> syncPending(String userId) async {
-    final local = await _localRow(userId);
-    if (local == null || local.syncState != SyncState.pending) return;
-    final view = _assemble(local);
-    final payload = <String, dynamic>{
-      'name': view.name,
-      'usual_cycle_days': view.usualCycleDays,
-      'usual_period_days': view.usualPeriodDays,
-      'theme': view.theme,
-      'units': view.units,
-      'birth_year': view.birthYear,
-      'birth_month': view.birthMonth,
-    };
-    if (view.timezone != null) {
-      payload['timezone'] = view.timezone;
+    try {
+      await _push(userId);
+    } on AuthFailure {
+      // Keep the local edit pending until a valid session is available.
+    }
+  }
+
+  Future<DataState<Profile?>> _push(
+    String userId, {
+    LocalProfile? expected,
+    Map<String, dynamic>? patch,
+  }) async {
+    final previous = _writes[userId];
+    final operation = _pushAfter(previous, userId, expected, patch);
+    _writes[userId] = operation;
+    try {
+      return await operation;
+    } finally {
+      if (identical(_writes[userId], operation)) _writes.remove(userId);
+    }
+  }
+
+  Future<DataState<Profile?>> _pushAfter(
+    Future<DataState<Profile?>>? previous,
+    String userId,
+    LocalProfile? expected,
+    Map<String, dynamic>? patch,
+  ) async {
+    if (previous != null) {
+      try {
+        await previous;
+      } on AuthFailure {
+        // The next attempt may use a refreshed session.
+      }
+    }
+    final before = await _localRow(userId);
+    final Map<String, dynamic> payload;
+    if (before == expected && patch != null) {
+      payload = patch;
+    } else if (before != null && before.syncState == SyncState.pending) {
+      final view = _assemble(before);
+      payload = {
+        'name': view.name,
+        'usual_cycle_days': view.usualCycleDays,
+        'usual_period_days': view.usualPeriodDays,
+        'theme': view.theme,
+        'units': view.units,
+        'birth_year': view.birthYear,
+        'birth_month': view.birthMonth,
+        if (view.timezone != null) 'timezone': view.timezone,
+      };
+    } else {
+      return _state(before);
     }
     try {
       final remote = await api.patchProfile(payload);
-      await _store(remote, SyncState.synced);
-    } on ApiError catch (e) {
-      final outcome = classifySyncError(e);
-      if (outcome == SyncOutcome.conflict) {
-        await _store(view, SyncState.conflict);
-      }
-      // retryLater/authError: row stays pending; pass ends here.
+      return await db.transaction(() async {
+        final current = await _localRow(userId);
+        if (current != before) return _state(current);
+        await _store(remote, SyncState.synced);
+        return Fresh(remote);
+      });
+    } on AuthFailure {
+      rethrow;
+    } on ApiError catch (error) {
+      return db.transaction(() async {
+        final current = await _localRow(userId);
+        if (current == before &&
+            current != null &&
+            classifySyncError(error) == SyncOutcome.conflict) {
+          await _store(_assemble(current), SyncState.conflict);
+          return _state(await _localRow(userId), message: error.message);
+        }
+        return _state(current, message: error.message);
+      });
     }
   }
 }

@@ -30,15 +30,16 @@ class _QuietProfileNotifier extends ProfileNotifier {
 
 /// Step 7 — therapy taps never claim a start (§26.14–§26.15).
 void main() {
-  const connectivityChannel =
-      MethodChannel('dev.fluttercommunity.plus/connectivity');
+  const connectivityChannel = MethodChannel(
+    'dev.fluttercommunity.plus/connectivity',
+  );
 
   setUp(() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(connectivityChannel, (call) async {
-      if (call.method == 'check') return ['wifi'];
-      return null;
-    });
+          if (call.method == 'check') return ['wifi'];
+          return null;
+        });
   });
 
   tearDown(() {
@@ -73,51 +74,43 @@ void main() {
   }
 
   CareInteractionResponse therapyReply() => const CareInteractionResponse(
-        intent: 'therapy_recommendation',
-        responseText: 'Moderate warmth fits your logged pain.',
-        isAiGenerated: true,
-        tier: 'info',
-        actions: [
-          CareAction(id: 'view_therapy', label: 'Start Moderate Thermal Therapy'),
-        ],
-        disclaimer: 'd',
-        therapyProfile: 'MODERATE',
-      );
+    intent: 'therapy_recommendation',
+    responseText: 'Moderate warmth fits your logged pain.',
+    isAiGenerated: true,
+    tier: 'info',
+    actions: [
+      CareAction(id: 'view_therapy', label: 'Start Moderate Thermal Therapy'),
+      CareAction(id: 'connect_wearable', label: 'Connect Wearable'),
+    ],
+    disclaimer: 'd',
+    therapyProfile: 'MODERATE',
+  );
 
-  testWidgets('disconnected tap is truthful, never claims a start',
+  for (final connected in [false, true]) {
+    testWidgets(
+      'unvalidated build suppresses legacy therapy reply (connected: $connected)',
       (tester) async {
-    final api = FakeApiService()..cannedCareResponse = therapyReply();
-    await pumpCare(tester, api: api, ble: _NoBle());
-    await sendPainMessage(tester);
+        final api = FakeApiService()..cannedCareResponse = therapyReply();
+        await pumpCare(tester, api: api, ble: connected ? _YesBle() : _NoBle());
+        await sendPainMessage(tester);
 
-    // The profile chip from the canned reply is rendered...
-    final chip = find.widgetWithText(ActionChip, 'Start Moderate Thermal Therapy');
-    expect(chip, findsWidgets);
-
-    await tester.tap(chip.first);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
-
-    expect(
-      find.text('Wearable not connected. Pair your device to use the recommended setup.'),
-      findsOneWidget,
+        expect(
+          find.widgetWithText(ActionChip, 'Start Moderate Thermal Therapy'),
+          findsNothing,
+        );
+        expect(find.textContaining('Moderate warmth fits'), findsNothing);
+        expect(
+          find.text(
+            'Wearable therapy controls are disabled during hardware validation.',
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.widgetWithText(ActionChip, 'Connect Wearable'),
+          findsOneWidget,
+        );
+        expect(find.textContaining('Started'), findsNothing);
+      },
     );
-    expect(find.textContaining('Started'), findsNothing);
-  });
-
-  testWidgets('connected tap stays pending without firing BLE', (tester) async {
-    final api = FakeApiService()..cannedCareResponse = therapyReply();
-    await pumpCare(tester, api: api, ble: _YesBle());
-    await sendPainMessage(tester);
-
-    final chip = find.widgetWithText(ActionChip, 'Start Moderate Thermal Therapy');
-    expect(chip, findsWidgets);
-
-    await tester.tap(chip.first);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
-
-    expect(find.textContaining("isn't available yet"), findsOneWidget);
-    expect(find.textContaining('Started'), findsNothing);
-  });
+  }
 }

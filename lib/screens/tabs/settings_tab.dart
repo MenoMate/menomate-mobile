@@ -2,20 +2,20 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/theme.dart';
 import '../../data/app_database.dart' show OfflineAdoptionCounts;
 import '../../data/sync_policy.dart';
-import '../../core/theme.dart';
-import '../../models/device.dart';
 import '../../models/health_context.dart';
 import '../../models/profile.dart';
+import '../../providers/care_consent_provider.dart';
 import '../../providers/cycle_provider.dart';
 import '../../providers/data_providers.dart';
 import '../../providers/health_providers.dart';
+import '../../providers/notification_provider.dart';
 import '../../providers/offline_mode_provider.dart';
-import '../../widgets/menomate_logo.dart';
 import '../../providers/profile_provider.dart';
 import '../../providers/theme_provider.dart';
-import '../../services/api_service.dart';
+import '../../services/notification_service.dart';
 
 class SettingsTab extends ConsumerStatefulWidget {
   const SettingsTab({super.key});
@@ -25,113 +25,41 @@ class SettingsTab extends ConsumerStatefulWidget {
 }
 
 class _SettingsTabState extends ConsumerState<SettingsTab> {
-  final _cycleLengthController = TextEditingController();
-  final _periodLengthController = TextEditingController();
-  final _macController = TextEditingController();
-
   String _selectedUnits = 'metric';
   String? _lastAppliedProfileKey;
-  bool _isSaving = false;
-  bool _isRegisteringDevice = false;
   bool _isAdopting = false;
-
-  @override
-  void dispose() {
-    _cycleLengthController.dispose();
-    _periodLengthController.dispose();
-    _macController.dispose();
-    super.dispose();
-  }
 
   void _initFields(Profile? profile) {
     if (profile == null) return;
-    final key =
-        '${profile.userId}:${profile.usualCycleDays}:${profile.usualPeriodDays}:${profile.units}';
+    final key = '${profile.userId}:${profile.units}';
     if (_lastAppliedProfileKey == key) return;
-    // No fake defaults: an unset length stays empty (null), never 28/5.
-    // (Name is edited in Profile, not here.)
-    _cycleLengthController.text = profile.usualCycleDays?.toString() ?? '';
-    _periodLengthController.text = profile.usualPeriodDays?.toString() ?? '';
     _selectedUnits = (profile.units?.toLowerCase() == 'imperial')
         ? 'imperial'
         : 'metric';
     _lastAppliedProfileKey = key;
   }
 
-  Future<void> _saveProfile() async {
-    final cycleStr = _cycleLengthController.text.trim();
-    final periodStr = _periodLengthController.text.trim();
-
-    final cycleDays = int.tryParse(cycleStr);
-    final periodDays = int.tryParse(periodStr);
-
-    if (cycleDays != null && (cycleDays < 20 || cycleDays > 45)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Usual cycle length must be between 20 and 45 days.'),
-        ),
-      );
-      return;
-    }
-
-    if (periodDays != null && (periodDays < 1 || periodDays > 12)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Usual period length must be between 1 and 12 days.'),
-        ),
-      );
-      return;
-    }
-
+  Future<void> _saveUnits(String units) async {
+    setState(() => _selectedUnits = units);
     final userId = ref.read(currentUserIdProvider);
-    if (userId == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Signed out. Please sign in again.')),
-      );
-      return;
-    }
-
-    setState(() => _isSaving = true);
-
+    if (userId == null) return;
     try {
-      final currentThemeMode = ref.read(themeModeProvider);
-      final themeStr = currentThemeMode == ThemeMode.dark ? 'dark' : 'light';
-
-      final payload = <String, dynamic>{
-        'usual_cycle_days': cycleDays,
-        'usual_period_days': periodDays,
-        'theme': themeStr,
-        'units': _selectedUnits,
-      };
-
-      // Local-first: applies immediately, syncs when reachable.
-      // Local-only tracking never attempts the remote patch.
-      final result = await ref
-          .read(profileRepositoryProvider)
-          .saveProfile(
-            userId,
-            payload,
-            localOnly: ref.read(isOfflineTrackingProvider),
-          );
+      await ref.read(profileRepositoryProvider).saveProfile(userId, {
+        'units': units,
+      }, localOnly: ref.read(isOfflineTrackingProvider));
       refreshAllAppData(ref);
-
       if (mounted) {
-        final message = switch (result) {
-          PendingSync() => 'Saved locally. Will sync when you\'re online.',
-          ConflictState(message: final m) => 'Saved locally, needs review: $m',
-          _ => 'Profile preferences saved successfully.',
-        };
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(message)));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Units updated to ${units == 'imperial' ? 'Imperial (°F)' : 'Metric (°C)'}.',
+            ),
+            duration: const Duration(seconds: 2),
+          ),
+        );
       }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Error saving preferences: $e')));
-      }
-    } finally {
-      if (mounted) setState(() => _isSaving = false);
+    } catch (_) {
+      // Keep local dropdown value; next sync or save will retry.
     }
   }
 
@@ -145,8 +73,7 @@ class _SettingsTabState extends ConsumerState<SettingsTab> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'Your offline data (${parts.join(' · ')}) is now part of '
-            'this account.',
+            'Your offline data (${parts.join(' · ')}) is now part of this account.',
           ),
         ),
       );
@@ -171,64 +98,45 @@ class _SettingsTabState extends ConsumerState<SettingsTab> {
     ref.invalidate(offlineAdoptionProvider);
   }
 
-  Future<void> _registerDevice() async {
-    // Device registration is account-bound: gate it instead of failing
-    // with a raw network/auth error.
-    if (ref.read(isOfflineTrackingProvider)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'You\'re using MenoMate offline. '
-            'Sign in to register a wearable device.',
-          ),
-        ),
-      );
-      return;
-    }
-    final mac = _macController.text.trim();
-    if (mac.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Please enter a device identifier or MAC address.'),
-        ),
-      );
-      return;
-    }
-
-    setState(() => _isRegisteringDevice = true);
-
+  Future<void> _confirmAndSignOut() async {
+    bool unsynced = false;
     try {
-      final api = ref.read(apiServiceProvider);
-      final device = await api.registerDevice(
-        DeviceCreate(deviceIdentifier: mac, name: 'MenoMate Wearable'),
-      );
-
-      if (device != null && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Device registered successfully!')),
-        );
-        _macController.clear();
-      }
-    } catch (e) {
-      if (mounted) {
-        final errorMsg = e is Conflict || e is ServerError
-            ? e.toString().replaceFirst('Exception: ', '')
-            : 'Error registering device: $e';
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(errorMsg)),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _isRegisteringDevice = false);
+      unsynced = await ref
+          .read(appDatabaseProvider)
+          .hasUnsyncedData(userId: ref.read(authUserIdProvider));
+    } catch (_) {
+      unsynced = false;
     }
+    if (!mounted) return;
+    if (unsynced) {
+      final confirm = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Unsynced changes on this device'),
+          content: const Text(
+            'Some of your recent changes have not synced yet. Logging out now may discard them. Reconnect and let the app sync first, or stay signed in.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Stay signed in'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('Log out anyway'),
+            ),
+          ],
+        ),
+      );
+      if (confirm != true) return;
+    }
+    await signOutAndClearLocalData(ref);
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    // Selection states use the restrained interaction indigo (theme
-    // toggle, checked controls) — never menstrual rose.
     final interaction = MenoMateTheme.interactionColor(
       theme.brightness == Brightness.dark,
     );
@@ -238,9 +146,11 @@ class _SettingsTabState extends ConsumerState<SettingsTab> {
     final adoption = ref.watch(offlineAdoptionProvider).value;
     final conditionsAsync = ref.watch(conditionsProvider);
     final medicationsAsync = ref.watch(medicationsProvider);
-    // Identity summary for the Account card. Name editing lives only in
-    // Profile; Settings shows (never duplicates) the stored value.
-    final accountName = profileAsync.value?.dataOrNull?.name?.trim();
+    final consent = ref.watch(careConsentProvider);
+    final notifPrefs = ref.watch(notificationPrefsProvider);
+
+    final profile = profileAsync.value?.dataOrNull;
+    final accountName = profile?.name?.trim();
     final accountInitial = (accountName != null && accountName.isNotEmpty)
         ? accountName[0].toUpperCase()
         : null;
@@ -250,13 +160,10 @@ class _SettingsTabState extends ConsumerState<SettingsTab> {
     });
 
     return Scaffold(
-      // Transparent: the shared ThemeAtmosphereBackground painted by
-      // HomeScreen shows through.
       backgroundColor: Colors.transparent,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
-        // Root tab: never show a back arrow here.
         automaticallyImplyLeading: false,
         title: Text(
           'Settings',
@@ -269,275 +176,368 @@ class _SettingsTabState extends ConsumerState<SettingsTab> {
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 500),
-          child: ListView(
+          child: SingleChildScrollView(
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-            children: [
-              // --- 0. Account: identity first, then account actions. ---
-              // Name editing lives only in Profile now; this card links
-              // there instead of duplicating the field.
-              _buildSectionHeader('PROFILE · Account', colorScheme),
-              if (offline) ...[
-                // Local-only user: status + privacy note + sign-in path.
-                // There is no account to sign out of and nothing is broken.
-                Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: colorScheme.surface,
-                    borderRadius: BorderRadius.circular(18),
-                    border: Border.all(color: colorScheme.outline),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // --- 1. ACCOUNT ---
+                _buildSectionHeader('ACCOUNT', colorScheme),
+                if (offline)
+                  _GroupedCard(
+                    colorScheme: colorScheme,
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Icon(
-                            Icons.cloud_off_outlined,
-                            size: 20,
+                          Row(
+                            children: [
+                              Icon(
+                                Icons.cloud_off_outlined,
+                                size: 20,
+                                color: colorScheme.secondary,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  'Using MenoMate without an account',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                    fontSize: 14,
+                                    color: colorScheme.onSurface,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            'Your tracking data is stored only on this device. Sign in later to sync it across devices.',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: colorScheme.secondary,
+                              height: 1.35,
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          SizedBox(
+                            width: double.infinity,
+                            child: OutlinedButton(
+                              onPressed: () => context.push('/login'),
+                              child: const Text('Sign In / Create Account'),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                else ...[
+                  _GroupedCard(
+                    colorScheme: colorScheme,
+                    child: Column(
+                      children: [
+                        ListTile(
+                          leading: CircleAvatar(
+                            radius: 20,
+                            backgroundColor: colorScheme.primaryContainer,
+                            child: accountInitial != null
+                                ? Text(
+                                    accountInitial,
+                                    style: TextStyle(
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.bold,
+                                      color: colorScheme.onPrimaryContainer,
+                                    ),
+                                  )
+                                : Icon(
+                                    Icons.person_outline,
+                                    color: colorScheme.onPrimaryContainer,
+                                  ),
+                          ),
+                          title: Text(
+                            (accountName != null && accountName.isNotEmpty)
+                                ? accountName
+                                : 'MenoMate User',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w600,
+                              fontSize: 15,
+                            ),
+                          ),
+                          subtitle: Text(
+                            profileAsync.value is PendingSync
+                                ? 'Signed in — local changes pending sync'
+                                : profileAsync.value is Cached
+                                ? 'Signed in — offline or cached'
+                                : 'Signed in',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: colorScheme.secondary,
+                            ),
+                          ),
+                          trailing: Icon(
+                            Icons.chevron_right,
                             color: colorScheme.secondary,
                           ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              'Using MenoMate without an account',
+                          onTap: () => context.push('/profile'),
+                        ),
+                        Divider(
+                          height: 1,
+                          indent: 56,
+                          color: colorScheme.outline.withValues(alpha: 0.5),
+                        ),
+                        ListTile(
+                          leading: const Icon(
+                            Icons.logout,
+                            color: Colors.redAccent,
+                          ),
+                          title: const Text(
+                            'Sign Out',
+                            style: TextStyle(
+                              color: Colors.redAccent,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          onTap: _confirmAndSignOut,
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (adoption != null) ...[
+                    const SizedBox(height: 12),
+                    _GroupedCard(
+                      colorScheme: colorScheme,
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Local records saved on this device',
                               style: TextStyle(
                                 fontWeight: FontWeight.w600,
                                 fontSize: 14,
                                 color: colorScheme.onSurface,
                               ),
                             ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        'Your tracking data is stored only on this device. '
-                        'Sign in later to sync it across devices.',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: colorScheme.secondary,
-                          height: 1.35,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      SizedBox(
-                        width: double.infinity,
-                        child: OutlinedButton(
-                          onPressed: () => context.push('/login'),
-                          child: const Text('Sign In / Create Account'),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ] else ...[
-                // Signed-in identity at a glance; details live in Profile.
-                Container(
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(18),
-                    border: Border.all(color: colorScheme.outline),
-                  ),
-                  child: Material(
-                    color: colorScheme.surface,
-                    borderRadius: BorderRadius.circular(18),
-                    child: ListTile(
-                      leading: CircleAvatar(
-                        radius: 22,
-                        backgroundColor: colorScheme.primaryContainer,
-                        child: accountInitial != null
-                            ? Text(
-                                accountInitial,
-                                style: TextStyle(
-                                  fontSize: 20,
-                                  fontWeight: FontWeight.bold,
-                                  color: colorScheme.onPrimaryContainer,
-                                ),
-                              )
-                            : Icon(
-                                Icons.person_outline,
-                                color: colorScheme.onPrimaryContainer,
+                            const SizedBox(height: 6),
+                            Text(
+                              _adoptionDescription(adoption),
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: colorScheme.secondary,
+                                height: 1.35,
                               ),
-                      ),
-                      title: Text(
-                        (accountName != null && accountName.isNotEmpty)
-                            ? accountName
-                            : 'MenoMate User',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w600,
-                          fontSize: 16,
+                            ),
+                            const SizedBox(height: 12),
+                            SizedBox(
+                              width: double.infinity,
+                              child: ElevatedButton(
+                                onPressed: _isAdopting
+                                    ? null
+                                    : _adoptOfflineData,
+                                child: _isAdopting
+                                    ? const SizedBox(
+                                        height: 18,
+                                        width: 18,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                          color: Colors.white,
+                                        ),
+                                      )
+                                    : const Text('Sync to this account'),
+                              ),
+                            ),
+                            SizedBox(
+                              width: double.infinity,
+                              child: TextButton(
+                                onPressed: _isAdopting
+                                    ? null
+                                    : _dismissAdoption,
+                                child: const Text('Dismiss'),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                      subtitle: Text(
-                        'Signed in — syncing across devices',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: colorScheme.secondary,
-                        ),
+                    ),
+                  ],
+                ],
+                const SizedBox(height: 20),
+
+                // --- 2. CYCLE & TRACKING ---
+                _buildSectionHeader('CYCLE & TRACKING', colorScheme),
+                _GroupedCard(
+                  colorScheme: colorScheme,
+                  child: ListTile(
+                    leading: Icon(
+                      Icons.repeat_rounded,
+                      color: colorScheme.primary,
+                    ),
+                    title: const Text(
+                      'Cycle baseline',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
                       ),
-                      trailing: Icon(
-                        Icons.chevron_right,
+                    ),
+                    subtitle: Text(
+                      _baselineSubtitle(profile),
+                      style: TextStyle(
+                        fontSize: 12,
                         color: colorScheme.secondary,
                       ),
-                      onTap: () => context.push('/profile'),
                     ),
+                    trailing: Icon(
+                      Icons.chevron_right,
+                      color: colorScheme.secondary,
+                    ),
+                    onTap: () => context.push('/settings/cycle-baseline'),
                   ),
                 ),
-                const SizedBox(height: 16),
-                // Consented move of offline-created rows into this account.
-                // Shown only while adoptable rows exist and were not
-                // dismissed. Never automatic, never silent.
-                if (adoption != null) ...[
-                  Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: colorScheme.surface,
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: colorScheme.outline),
-                    ),
+                const SizedBox(height: 20),
+
+                // --- 3. APP PREFERENCES ---
+                _buildSectionHeader('APP PREFERENCES', colorScheme),
+                _GroupedCard(
+                  colorScheme: colorScheme,
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          'Local records saved on this device',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w600,
-                            fontSize: 14,
-                            color: colorScheme.onSurface,
+                        Padding(
+                          padding: const EdgeInsets.only(left: 4, bottom: 8),
+                          child: Text(
+                            'Appearance',
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: colorScheme.onSurface,
+                            ),
                           ),
                         ),
-                        const SizedBox(height: 8),
-                        Text(
-                          _adoptionDescription(adoption),
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: colorScheme.secondary,
-                            height: 1.35,
-                          ),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _ThemeOptionButton(
+                                label: 'Light',
+                                icon: Icons.light_mode_outlined,
+                                selected: themeMode == ThemeMode.light,
+                                interaction: interaction,
+                                secondary: colorScheme.secondary,
+                                onTap: () {
+                                  if (themeMode != ThemeMode.light) {
+                                    ref
+                                        .read(themeModeProvider.notifier)
+                                        .toggleTheme(false);
+                                  }
+                                },
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: _ThemeOptionButton(
+                                label: 'Dark',
+                                icon: Icons.dark_mode_outlined,
+                                selected: themeMode == ThemeMode.dark,
+                                interaction: interaction,
+                                secondary: colorScheme.secondary,
+                                onTap: () {
+                                  if (themeMode != ThemeMode.dark) {
+                                    ref
+                                        .read(themeModeProvider.notifier)
+                                        .toggleTheme(true);
+                                  }
+                                },
+                              ),
+                            ),
+                          ],
                         ),
-                        const SizedBox(height: 12),
-                        SizedBox(
-                          width: double.infinity,
-                          child: ElevatedButton(
-                            onPressed: _isAdopting ? null : _adoptOfflineData,
-                            child: _isAdopting
-                                ? const SizedBox(
-                                    height: 18,
-                                    width: 18,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      color: Colors.white,
+                        const Divider(height: 20),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          child: Wrap(
+                            spacing: 12,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              const Text(
+                                'Measurement units',
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              DropdownButton<String>(
+                                isExpanded: true,
+                                value: _selectedUnits,
+                                underline: const SizedBox.shrink(),
+                                items: const [
+                                  DropdownMenuItem(
+                                    value: 'metric',
+                                    child: Text(
+                                      'Metric (°C)',
+                                      style: TextStyle(fontSize: 14),
                                     ),
-                                  )
-                                : const Text('Sync to this account'),
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        SizedBox(
-                          width: double.infinity,
-                          child: TextButton(
-                            onPressed: _isAdopting ? null : _dismissAdoption,
-                            child: const Text('Dismiss'),
+                                  ),
+                                  DropdownMenuItem(
+                                    value: 'imperial',
+                                    child: Text(
+                                      'Imperial (°F)',
+                                      style: TextStyle(fontSize: 14),
+                                    ),
+                                  ),
+                                ],
+                                onChanged: (val) {
+                                  if (val != null) _saveUnits(val);
+                                },
+                              ),
+                            ],
                           ),
                         ),
                       ],
                     ),
                   ),
-                  const SizedBox(height: 16),
-                ],
-                Container(
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(18),
-                    border: Border.all(color: colorScheme.outline),
-                  ),
-                  // Own Material so the ListTile ink splash paints visibly
-                  // instead of hiding behind the decorated container.
-                  child: Material(
-                    color: colorScheme.surface,
-                    borderRadius: BorderRadius.circular(18),
-                    child: ListTile(
-                      leading: const Icon(
-                        Icons.logout,
-                        color: Colors.redAccent,
-                      ),
-                      title: const Text(
-                        'Sign Out',
-                        style: TextStyle(
-                          color: Colors.redAccent,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      trailing: const Icon(
-                        Icons.chevron_right,
-                        color: Colors.redAccent,
-                      ),
-                      onTap: () async {
-                        // Guard against silently discarding offline work: if any
-                        // local row is still pending sync (or needs review),
-                        // confirm explicitly. "Stay signed in" is the safe path;
-                        // the existing wipe still runs on explicit confirmation.
-                        bool unsynced = false;
-                        try {
-                          unsynced = await ref
-                              .read(appDatabaseProvider)
-                              .hasUnsyncedData(
-                                userId: ref.read(authUserIdProvider),
-                              );
-                        } catch (_) {
-                          unsynced = false;
-                        }
-                        if (!context.mounted) return;
-                        if (unsynced) {
-                          final confirm = await showDialog<bool>(
-                            context: context,
-                            builder: (context) => AlertDialog(
-                              title: const Text(
-                                'Unsynced changes on this device',
-                              ),
-                              content: const Text(
-                                'Some of your recent changes have not synced '
-                                'yet. Logging out now may discard them. '
-                                'Reconnect and let the app sync first, or stay '
-                                'signed in.',
-                              ),
-                              actions: [
-                                TextButton(
-                                  onPressed: () =>
-                                      Navigator.of(context).pop(false),
-                                  child: const Text('Stay signed in'),
-                                ),
-                                TextButton(
-                                  onPressed: () =>
-                                      Navigator.of(context).pop(true),
-                                  child: const Text('Log out anyway'),
-                                ),
-                              ],
-                            ),
-                          );
-                          if (confirm != true) return;
-                        }
-                        // Wipes local rows + cached prediction so the next user
-                        // on this device never sees this account's data.
-                        await signOutAndClearLocalData(ref);
-                      },
-                    ),
-                  ),
                 ),
-              ],
-              const SizedBox(height: 20),
+                const SizedBox(height: 20),
 
-              // --- 1. Health background & treatments ---
-              _buildSectionHeader('HEALTH · Background & treatments', colorScheme),
-              Container(
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: colorScheme.outline),
-                ),
-                child: Material(
-                  color: colorScheme.surface,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(18),
+                // --- 4. NOTIFICATIONS ---
+                _buildSectionHeader('REMINDERS', colorScheme),
+                _GroupedCard(
+                  colorScheme: colorScheme,
+                  child: ListTile(
+                    leading: Icon(
+                      Icons.notifications_outlined,
+                      color: colorScheme.primary,
+                    ),
+                    title: const Text(
+                      'Reminders & notifications',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    subtitle: Text(
+                      _notificationSummary(notifPrefs),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: colorScheme.secondary,
+                      ),
+                    ),
+                    trailing: Icon(
+                      Icons.chevron_right,
+                      color: colorScheme.secondary,
+                    ),
+                    onTap: () => context.push('/settings/notifications'),
                   ),
-                  clipBehavior: Clip.antiAlias,
+                ),
+                const SizedBox(height: 20),
+
+                // --- 5. HEALTH CONTEXT ---
+                _buildSectionHeader('HEALTH CONTEXT', colorScheme),
+                _GroupedCard(
+                  colorScheme: colorScheme,
                   child: Column(
                     children: [
                       ListTile(
@@ -547,7 +547,10 @@ class _SettingsTabState extends ConsumerState<SettingsTab> {
                         ),
                         title: const Text(
                           'Health conditions',
-                          style: TextStyle(fontWeight: FontWeight.w600),
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                         subtitle: Text(
                           _conditionsSubtitle(conditionsAsync),
@@ -574,7 +577,10 @@ class _SettingsTabState extends ConsumerState<SettingsTab> {
                         ),
                         title: const Text(
                           'Medications & treatments',
-                          style: TextStyle(fontWeight: FontWeight.w600),
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                         subtitle: Text(
                           _medicationsSubtitle(medicationsAsync),
@@ -587,408 +593,136 @@ class _SettingsTabState extends ConsumerState<SettingsTab> {
                           Icons.chevron_right,
                           color: colorScheme.secondary,
                         ),
-                        onTap: () => context.push('/profile/health/medications'),
+                        onTap: () =>
+                            context.push('/profile/health/medications'),
                       ),
                     ],
                   ),
                 ),
-              ),
-              const SizedBox(height: 20),
+                const SizedBox(height: 20),
 
-              // --- 2. Cycle & Period Preferences ---
-              _buildSectionHeader('PROFILE · Cycle baseline', colorScheme),
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: colorScheme.surface,
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: colorScheme.outline),
-                ),
-                child: Column(
-                  children: [
-                    TextField(
-                      controller: _cycleLengthController,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(
-                        labelText: 'Usual Cycle Length (days)',
-                        hintText: 'e.g. 28',
-                        helperText: 'Leave blank if you\u2019re not sure.',
-                        prefixIcon: Icon(Icons.repeat_rounded),
-                      ),
+                // --- 6. PRIVACY & DATA ---
+                _buildSectionHeader('PRIVACY & DATA', colorScheme),
+                _GroupedCard(
+                  colorScheme: colorScheme,
+                  child: ListTile(
+                    leading: Icon(
+                      Icons.privacy_tip_outlined,
+                      color: colorScheme.primary,
                     ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: _periodLengthController,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(
-                        labelText: 'Usual Period Length (days)',
-                        hintText: 'e.g. 5',
-                        helperText: 'Leave blank if you\u2019re not sure.',
-                        prefixIcon: Icon(Icons.water_drop_outlined),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 20),
-
-              // --- 3. Appearance ---
-              _buildSectionHeader('APP · Appearance', colorScheme),
-              Container(
-                padding: const EdgeInsets.all(6),
-                decoration: BoxDecoration(
-                  color: colorScheme.surface,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: colorScheme.outline),
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(12),
-                        onTap: () {
-                          if (themeMode != ThemeMode.light) {
-                            ref
-                                .read(themeModeProvider.notifier)
-                                .toggleTheme(false);
-                          }
-                        },
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(vertical: 10),
-                          decoration: BoxDecoration(
-                            color: themeMode == ThemeMode.light
-                                ? interaction.withValues(alpha: 0.15)
-                                : Colors.transparent,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(
-                                Icons.light_mode_outlined,
-                                size: 18,
-                                color: themeMode == ThemeMode.light
-                                    ? interaction
-                                    : colorScheme.secondary,
-                              ),
-                              const SizedBox(width: 8),
-                              Text(
-                                'Light',
-                                style: TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: themeMode == ThemeMode.light
-                                      ? FontWeight.bold
-                                      : FontWeight.normal,
-                                  color: themeMode == ThemeMode.light
-                                      ? interaction
-                                      : colorScheme.secondary,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(12),
-                        onTap: () {
-                          if (themeMode != ThemeMode.dark) {
-                            ref
-                                .read(themeModeProvider.notifier)
-                                .toggleTheme(true);
-                          }
-                        },
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(vertical: 10),
-                          decoration: BoxDecoration(
-                            color: themeMode == ThemeMode.dark
-                                ? interaction.withValues(alpha: 0.15)
-                                : Colors.transparent,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(
-                                Icons.dark_mode_outlined,
-                                size: 18,
-                                color: themeMode == ThemeMode.dark
-                                    ? interaction
-                                    : colorScheme.secondary,
-                              ),
-                              const SizedBox(width: 8),
-                              Text(
-                                'Dark',
-                                style: TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: themeMode == ThemeMode.dark
-                                      ? FontWeight.bold
-                                      : FontWeight.normal,
-                                  color: themeMode == ThemeMode.dark
-                                      ? interaction
-                                      : colorScheme.secondary,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 20),
-
-              // --- 3b. App icon (launcher): the requested logo selection
-              // concerns the APPLICATION/LAUNCHER ICON — not the Home
-              // greeting logo beside "Hello, [name]", which stays fixed
-              // brand identity (standard circle). The choice below previews
-              // launcher variants; true OS launcher switching requires
-              // native config — see docs/launcher_icon.md. It never
-              // changes the Home header.
-
-
-              // --- 4. Units Preference ---
-              _buildSectionHeader('APP · Preferences', colorScheme),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 8,
-                ),
-                decoration: BoxDecoration(
-                  color: colorScheme.surface,
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: colorScheme.outline),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Expanded(
-                      child: Text(
-                        'Measurement Units',
-                        style: TextStyle(fontWeight: FontWeight.w500),
-                      ),
-                    ),
-                    DropdownButton<String>(
-                      value: _selectedUnits,
-                      underline: const SizedBox.shrink(),
-                      items: const [
-                        DropdownMenuItem(
-                          value: 'metric',
-                          child: Text('Metric (°C)'),
-                        ),
-                        DropdownMenuItem(
-                          value: 'imperial',
-                          child: Text('Imperial (°F)'),
-                        ),
-                      ],
-                      onChanged: (val) {
-                        if (val != null) setState(() => _selectedUnits = val);
-                      },
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 16),
-
-              // Save Preferences Button
-              SizedBox(
-                height: 48,
-                child: ElevatedButton(
-                  onPressed: _isSaving ? null : _saveProfile,
-                  child: _isSaving
-                      ? SizedBox(
-                          height: 20,
-                          width: 20,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: colorScheme.onPrimary,
-                          ),
-                        )
-                      : const Text('Save Profile Preferences'),
-                ),
-              ),
-              const SizedBox(height: 28),
-
-              // --- 5. Wearable Device Section ---
-              _buildSectionHeader('APP · MenoMate Wearable', colorScheme),
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: colorScheme.surface,
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: colorScheme.outline),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Pair Wearable Hardware',
+                    title: const Text(
+                      'Care personalization & data',
                       style: TextStyle(
-                        fontWeight: FontWeight.w600,
                         fontSize: 14,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
-                    const SizedBox(height: 8),
-                    Text(
-                      'Enter your MenoMate device identifier or BLE MAC address to register your hardware link.',
+                    subtitle: Text(
+                      consent.consentGranted
+                          ? '${consent.allowedCategories.length} data categories shared with Care'
+                          : 'General guidance only · Personal history not shared',
                       style: TextStyle(
                         fontSize: 12,
                         color: colorScheme.secondary,
-                        height: 1.3,
                       ),
                     ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: _macController,
-                      decoration: const InputDecoration(
-                        hintText: 'e.g. 00:1A:2B:3C:4D:5E',
-                        prefixIcon: Icon(Icons.bluetooth),
-                      ),
+                    trailing: Icon(
+                      Icons.chevron_right,
+                      color: colorScheme.secondary,
                     ),
-                    const SizedBox(height: 12),
-                    SizedBox(
-                      width: double.infinity,
-                      child: OutlinedButton(
-                        onPressed: _isRegisteringDevice
-                            ? null
-                            : _registerDevice,
-                        child: _isRegisteringDevice
-                            ? const SizedBox(
-                                height: 18,
-                                width: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              )
-                            : const Text('Register Device'),
-                      ),
-                    ),
-                  ],
+                    onTap: () => context.push('/settings/privacy'),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 20),
+                const SizedBox(height: 20),
 
-              // --- 6. Privacy & Data ---
-              _buildSectionHeader(
-                'DATA & PRIVACY · Privacy & Data',
-                colorScheme,
-              ),
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: colorScheme.surface,
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: colorScheme.outline),
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      offline
-                          ? Icons.cloud_off_outlined
-                          : Icons.cloud_done_outlined,
-                      color: colorScheme.primary,
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        offline
-                            ? 'Saved on this device — you\u2019re using MenoMate without an account. Sign in anytime to sync.'
-                            : 'Signed in — your data syncs to your account across devices.',
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: colorScheme.secondary,
-                          height: 1.35,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 20),
-
-              // --- 7. Help & support ---
-              _buildSectionHeader('HELP · Help & support', colorScheme),
-              Container(
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: colorScheme.outline),
-                ),
-                // Own Material (not just a colored box): ExpansionTile
-                // paints its ink on the nearest Material, so a bare
-                // DecoratedBox would hide it and trip the debug assertion.
-                child: Material(
-                  color: colorScheme.surface,
-                  borderRadius: BorderRadius.circular(18),
+                // --- 7. HELP & SUPPORT ---
+                _buildSectionHeader('HELP & SUPPORT', colorScheme),
+                _GroupedCard(
+                  colorScheme: colorScheme,
                   child: const Column(
                     children: [
                       _HelpEntry(
                         title: 'How does syncing work?',
-                        body:
-                            'When signed in, MenoMate saves each entry on this '
-                            'device first, then sends it to your account. If the '
-                            'connection drops, entries wait safely and sync '
-                            'later — nothing is lost.',
+                        body: 'When signed in, MenoMate saves each entry on this device first, then sends it to your account. If the connection drops, entries wait safely and sync later — nothing is lost.',
                       ),
                       _HelpEntry(
                         title: 'About using MenoMate without an account',
-                        body:
-                            'You can track periods, symptoms, and wellness '
-                            'without an account. Everything stays on this '
-                            'device. Sign in later to move it into an account — '
-                            'only ever with your explicit choice.',
+                        body: 'You can track periods, symptoms, and wellness without an account. Everything stays on this device. Sign in later to move it into an account — only ever with your explicit choice.',
                       ),
                       _HelpEntry(
                         title: 'Are predictions certain?',
-                        body:
-                            'No. Dates and phases are estimates based on your '
-                            'logged history and can vary from cycle to cycle. '
-                            'Treat them as context, not a diagnosis — and talk '
-                            'to a clinician you trust if something feels off.',
+                        body: 'No. Dates and phases are estimates based on your logged history and can vary from cycle to cycle. Treat them as context, not a diagnosis — and talk to a clinician you trust if something feels off.',
                       ),
                     ],
                   ),
                 ),
-              ),
-              const SizedBox(height: 20),
+                const SizedBox(height: 20),
 
-              // --- 8. About MenoMate ---
-              _buildSectionHeader('HELP · About MenoMate', colorScheme),
-              Container(
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  color: colorScheme.surface,
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: colorScheme.outline),
-                ),
-                child: Column(
-                  children: [
-                    const Center(child: MenoMateBrandLogo(size: 56)),
-                    const SizedBox(height: 12),
-                    Text(
-                      'Understand your cycle. Support yourself.',
-                      textAlign: TextAlign.center,
+                // --- 8. ABOUT ---
+                _buildSectionHeader('ABOUT', colorScheme),
+                _GroupedCard(
+                  colorScheme: colorScheme,
+                  child: ListTile(
+                    leading: Icon(
+                      Icons.info_outline_rounded,
+                      color: colorScheme.primary,
+                    ),
+                    title: const Text(
+                      'MenoMate',
                       style: TextStyle(
-                        fontSize: 13,
-                        color: colorScheme.secondary,
-                        height: 1.4,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
-                  ],
+                    subtitle: Text(
+                      'Version 1.0.0 · Understand your cycle. Support yourself.',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: colorScheme.secondary,
+                      ),
+                    ),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 36),
-            ],
+                const SizedBox(height: 36),
+              ],
+            ),
           ),
         ),
       ),
     );
   }
 
-  /// Builds the "N periods · M daily logs ..." fragments shared by the
-  /// offer card and the post-adoption confirmation.
+  String _baselineSubtitle(Profile? profile) {
+    if (profile == null) return 'User-provided starting values';
+    final parts = <String>[];
+    if (profile.usualCycleDays != null) {
+      parts.add('${profile.usualCycleDays}d cycle');
+    }
+    if (profile.usualPeriodDays != null) {
+      parts.add('${profile.usualPeriodDays}d period');
+    }
+    if (parts.isEmpty) return 'Not set · User-provided starting values';
+    return '${parts.join(' · ')} (starting values)';
+  }
+
+  String _notificationSummary(NotificationPreferences prefs) {
+    String fmt(int h, int m) {
+      final p = h >= 12 ? 'PM' : 'AM';
+      final h12 = h % 12 == 0 ? 12 : h % 12;
+      return '$h12:${m.toString().padLeft(2, '0')} $p';
+    }
+
+    final parts = <String>[];
+    if (prefs.dailyCheckInEnabled) {
+      parts.add('Daily ${fmt(prefs.dailyHour, prefs.dailyMinute)}');
+    }
+    if (prefs.periodReminderEnabled) {
+      parts.add('Period ${prefs.periodLeadDays}d before');
+    }
+    if (parts.isEmpty) return 'Reminders off';
+    return parts.join(' · ');
+  }
+
   List<String> _adoptionParts(OfflineAdoptionCounts counts) {
     return <String>[
       if (counts.cycles > 0)
@@ -996,23 +730,15 @@ class _SettingsTabState extends ConsumerState<SettingsTab> {
       if (counts.logs > 0)
         '${counts.logs} ${counts.logs == 1 ? 'daily log' : 'daily logs'}',
       if (counts.conditions > 0)
-        '${counts.conditions} '
-            '${counts.conditions == 1 ? 'condition' : 'conditions'}',
+        '${counts.conditions} ${counts.conditions == 1 ? 'condition' : 'conditions'}',
       if (counts.medications > 0)
-        '${counts.medications} '
-            '${counts.medications == 1 ? 'medication' : 'medications'}',
+        '${counts.medications} ${counts.medications == 1 ? 'medication' : 'medications'}',
       if (counts.healthContext) 'health details',
     ];
   }
 
-  /// Words the adoption offer from reliable in-transaction counts.
-  /// Display preferences are intentionally not moved: the account profile
-  /// stays authoritative, which the copy below discloses.
   String _adoptionDescription(OfflineAdoptionCounts counts) {
-    return 'You have ${_adoptionParts(counts).join(' and ')} on this '
-        'device from offline use. Move them into this account? Your '
-        'offline display preferences will reset to this account\u2019s '
-        'settings.';
+    return 'You have ${_adoptionParts(counts).join(' and ')} on this device from offline use. Move them into this account? Your offline display preferences will reset to this account\u2019s settings.';
   }
 
   String _conditionsSubtitle(
@@ -1020,8 +746,7 @@ class _SettingsTabState extends ConsumerState<SettingsTab> {
   ) {
     return asyncVal.maybeWhen(
       data: (state) {
-        final list =
-            state.dataOrNull?.where((c) => c.isActive).toList() ?? [];
+        final list = state.dataOrNull?.where((c) => c.isActive).toList() ?? [];
         if (list.isEmpty) return 'No conditions added · Tap to add';
         if (list.length == 1) return list.first.displayLabel;
         return '${list.length} active conditions';
@@ -1035,8 +760,7 @@ class _SettingsTabState extends ConsumerState<SettingsTab> {
   ) {
     return asyncVal.maybeWhen(
       data: (state) {
-        final list =
-            state.dataOrNull?.where((m) => m.isActive).toList() ?? [];
+        final list = state.dataOrNull?.where((m) => m.isActive).toList() ?? [];
         if (list.isEmpty) return 'No medications added · Tap to add';
         if (list.length == 1) return list.first.name;
         return '${list.length} active medications';
@@ -1051,20 +775,89 @@ class _SettingsTabState extends ConsumerState<SettingsTab> {
       child: Text(
         title,
         style: TextStyle(
-          fontSize: 14,
-          fontWeight: FontWeight.bold,
+          fontSize: 12,
+          fontWeight: FontWeight.w700,
           color: colorScheme.secondary,
-          letterSpacing: 0.5,
+          letterSpacing: 0.8,
         ),
       ),
     );
   }
 }
 
+class _GroupedCard extends StatelessWidget {
+  final ColorScheme colorScheme;
+  final Widget child;
 
+  const _GroupedCard({required this.colorScheme, required this.child});
 
-/// One expandable help answer. Static, honest product copy only — no
-/// links, no contact details that do not exist, no invented features.
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: colorScheme.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(color: colorScheme.outline),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: child,
+    );
+  }
+}
+
+class _ThemeOptionButton extends StatelessWidget {
+  final String label;
+  final IconData icon;
+  final bool selected;
+  final Color interaction;
+  final Color secondary;
+  final VoidCallback onTap;
+
+  const _ThemeOptionButton({
+    required this.label,
+    required this.icon,
+    required this.selected,
+    required this.interaction,
+    required this.secondary,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        decoration: BoxDecoration(
+          color: selected
+              ? interaction.withValues(alpha: 0.15)
+              : Colors.transparent,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, size: 18, color: selected ? interaction : secondary),
+            const SizedBox(width: 8),
+            Flexible(
+              child: Text(
+                label,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: selected ? FontWeight.bold : FontWeight.normal,
+                  color: selected ? interaction : secondary,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _HelpEntry extends StatelessWidget {
   final String title;
   final String body;

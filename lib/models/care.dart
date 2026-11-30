@@ -6,11 +6,15 @@ class CareInteractionRequest {
   /// anywhere; the server forwards them to the provider as prompt
   /// context only.
   final List<CareTurn> recentTurns;
+  final bool consentGranted;
+  final List<String>? allowedCategories;
 
   CareInteractionRequest({
     required this.intent,
     this.userMessage,
     this.recentTurns = const [],
+    this.consentGranted = false,
+    this.allowedCategories,
   });
 
   Map<String, dynamic> toJson() {
@@ -18,7 +22,88 @@ class CareInteractionRequest {
       'intent': intent,
       if (userMessage != null) 'user_message': userMessage,
       'recent_turns': recentTurns.map((t) => t.toJson()).toList(),
+      'consent_granted': consentGranted,
+      if (allowedCategories != null) 'allowed_categories': allowedCategories,
     };
+  }
+}
+
+class CareConsentStatus {
+  final bool consentGranted;
+  final List<String> allowedCategories;
+  final String consentVersion;
+
+  const CareConsentStatus({
+    this.consentGranted = false,
+    this.allowedCategories = const [],
+    this.consentVersion = 'v1',
+  });
+
+  factory CareConsentStatus.fromJson(Map<String, dynamic> json) {
+    final rawCats = json['allowed_categories'] as List<dynamic>? ?? const [];
+    return CareConsentStatus(
+      consentGranted: json['consent_granted'] as bool? ?? false,
+      allowedCategories: rawCats.map((e) => e.toString()).toList(),
+      consentVersion: json['consent_version'] as String? ?? 'v1',
+    );
+  }
+}
+
+class CareInsight {
+  final String insightId;
+  final String insightType;
+  final String title;
+  final String explanation;
+  final String timePeriod;
+  final String confidence;
+  final String? caveat;
+
+  const CareInsight({
+    required this.insightId,
+    required this.insightType,
+    required this.title,
+    required this.explanation,
+    required this.timePeriod,
+    required this.confidence,
+    this.caveat,
+  });
+
+  factory CareInsight.fromJson(Map<String, dynamic> json) {
+    return CareInsight(
+      insightId: json['insight_id'] as String? ?? '',
+      insightType: json['insight_type'] as String? ?? '',
+      title: json['title'] as String? ?? '',
+      explanation: json['explanation'] as String? ?? '',
+      timePeriod: json['time_period'] as String? ?? '',
+      confidence: json['confidence'] as String? ?? 'low',
+      caveat: json['caveat'] as String?,
+    );
+  }
+}
+
+class CareMemoryItem {
+  final int id;
+  final String category;
+  final String key;
+  final String value;
+  final String source;
+
+  const CareMemoryItem({
+    required this.id,
+    required this.category,
+    required this.key,
+    required this.value,
+    required this.source,
+  });
+
+  factory CareMemoryItem.fromJson(Map<String, dynamic> json) {
+    return CareMemoryItem(
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      category: json['category'] as String? ?? '',
+      key: json['key'] as String? ?? '',
+      value: json['value'] as String? ?? '',
+      source: json['source'] as String? ?? 'user_explicit',
+    );
   }
 }
 
@@ -33,6 +118,7 @@ class CareInteractionResponse {
   final List<CareAction> actions;
   final String disclaimer;
   final String? therapyProfile;
+  final List<CareInsight> insights;
 
   const CareInteractionResponse({
     required this.intent,
@@ -42,6 +128,7 @@ class CareInteractionResponse {
     this.actions = const [],
     required this.disclaimer,
     this.therapyProfile,
+    this.insights = const [],
   });
 
   String get response => responseText;
@@ -52,17 +139,25 @@ class CareInteractionResponse {
   factory CareInteractionResponse.fromJson(Map<String, dynamic> json) {
     final tierRaw = json['tier'] as String?;
     final actionsRaw = json['actions'] as List<dynamic>?;
+    final insightsRaw = json['insights'] as List<dynamic>?;
     return CareInteractionResponse(
       intent: json['intent'] as String,
-      responseText: (json['response_text'] ?? json['response']) as String? ?? '',
+      responseText:
+          (json['response_text'] ?? json['response']) as String? ?? '',
       isAiGenerated: json['is_ai_generated'] as bool? ?? false,
       tier: (tierRaw == 'urgent' || tierRaw == 'advisory') ? tierRaw! : 'info',
-      actions: actionsRaw
+      actions:
+          actionsRaw
               ?.map((e) => CareAction.fromJson(e as Map<String, dynamic>))
               .toList() ??
           const [],
       disclaimer: json['disclaimer'] as String? ?? '',
       therapyProfile: json['therapy_profile'] as String?,
+      insights:
+          insightsRaw
+              ?.map((e) => CareInsight.fromJson(e as Map<String, dynamic>))
+              .toList() ??
+          const [],
     );
   }
 }
@@ -85,12 +180,16 @@ class CareAction {
   Map<String, dynamic> toJson() => {'id': id, 'label': label};
 }
 
+const careEmergencyHelpLabel = 'Emergency help information';
+
 /// Semantic routing target for a [CareAction.id]. Pure mapping so action
 /// routing is unit-testable without widgets or navigation.
 enum CareActionTarget {
   logger,
-  historyTab,
-  homeTab,
+  periodStart,
+  calendar,
+  history,
+  device,
   therapy,
   emergencyInfo,
   none,
@@ -99,10 +198,10 @@ enum CareActionTarget {
 CareActionTarget resolveCareActionTarget(String id) {
   return switch (id) {
     'open_logger' => CareActionTarget.logger,
-    'log_period_start' => CareActionTarget.logger,
-    'open_calendar' => CareActionTarget.historyTab,
-    'open_history' => CareActionTarget.historyTab,
-    'connect_wearable' => CareActionTarget.homeTab,
+    'log_period_start' => CareActionTarget.periodStart,
+    'open_calendar' => CareActionTarget.calendar,
+    'open_history' => CareActionTarget.history,
+    'connect_wearable' => CareActionTarget.device,
     'view_therapy' => CareActionTarget.therapy,
     'seek_emergency_care' => CareActionTarget.emergencyInfo,
     'call_doctor' => CareActionTarget.emergencyInfo,
@@ -129,14 +228,10 @@ class CareTurn {
     this.topic,
     this.facts = const {},
   }) : text = text.length <= maxTextLength
-            ? text
-            : text.substring(0, maxTextLength);
+           ? text
+           : text.substring(0, maxTextLength);
 
   Map<String, dynamic> toJson() {
-    return {
-      'role': role,
-      'text': text,
-      if (topic != null) 'topic': topic,
-    };
+    return {'role': role, 'text': text, if (topic != null) 'topic': topic};
   }
 }

@@ -64,6 +64,46 @@ class CycleRepository {
     return DateTime.now();
   }
 
+  /// Descriptive statistics from recorded dates, including locally saved rows.
+  /// The backend remains authoritative for forecasts.
+  ({double? cycle, double? period}) _observedAverages(List<LocalCycle> rows) {
+    final today = todayIso();
+    String? previousStart;
+    var cycleDays = 0;
+    var cycleCount = 0;
+    var periodDays = 0;
+    var periodCount = 0;
+    for (final row in rows) {
+      if (row.periodStart.compareTo(today) > 0) break;
+      if (previousStart != null) {
+        final days = isoDayDifference(previousStart, row.periodStart);
+        if (days >= 15 && days <= 90) {
+          cycleDays += days;
+          cycleCount++;
+        }
+      }
+      previousStart = row.periodStart;
+      final end = row.periodEnd;
+      if (end != null &&
+          end.compareTo(row.periodStart) >= 0 &&
+          end.compareTo(today) <= 0) {
+        periodDays += isoDayDifference(row.periodStart, end) + 1;
+        periodCount++;
+      }
+    }
+    return (
+      cycle: cycleCount == 0 ? null : cycleDays / cycleCount,
+      period: periodCount == 0 ? null : periodDays / periodCount,
+    );
+  }
+
+  int? _roundObservedAverage(double? average) {
+    if (average == null) return null;
+    final lower = average.floor();
+    // Match Python's round() at half-day ties.
+    return average - lower == 0.5 && lower.isEven ? lower : average.round();
+  }
+
   /// Assembles the current-cycle view from local rows + verbatim cache.
   CurrentCycleResponse? _assembleCurrent(
     List<LocalCycle> rows,
@@ -105,19 +145,44 @@ class CycleRepository {
         predictionStatus: 'user_logged',
         predictionConfidence: 'None',
         predictionSource: 'user_logged',
-        averageCycleLength: cache?.averageCycleLength?.round(),
-        averagePeriodLength: cache?.averagePeriodLength?.round(),
       );
     }
 
     final active = ongoing ?? observed.last;
+    final averages = _observedAverages(rows);
     // Display-only date arithmetic: Day N from the locally stored start.
     // Never used for prediction, phase, confidence, or predicted dates.
     final cycleDay = isoDayDifference(active.periodStart, today) + 1;
+    final phaseMatchesToday = cache?.phaseCycleStart == active.periodStart &&
+        cache?.phaseCycleDay == cycleDay &&
+        !_hasPending(rows) && !_hasConflict(rows);
+    // Offline countdown: derive from cached predictedNextPeriod relative to
+    // today so it never freezes on a stale fixed daysUntilNextPeriod.
+    int? daysUntil = cache?.daysUntilNextPeriod;
+    String? predStatus = cache?.predictionStatus;
+    final cachedPredIso = cache?.predictedNextPeriod;
+    if (cachedPredIso != null) {
+      final diff = isoDayDifference(today, cachedPredIso);
+      if (diff > 0) {
+        daysUntil = diff;
+        predStatus = 'upcoming';
+      } else if (diff == 0) {
+        daysUntil = 0;
+        predStatus = 'today';
+      } else {
+        daysUntil = 0;
+        predStatus = 'awaiting_next_start';
+      }
+    }
+
     return CurrentCycleResponse(
       hasData: true,
       currentCycleDay: cycleDay,
-      phase: cache?.phase ?? 'unknown',
+      phase: ongoing != null
+          ? 'menstrual'
+          : phaseMatchesToday
+          ? cache?.phase ?? 'unknown'
+          : 'unknown',
       isBleeding: ongoing != null,
       isOngoing: ongoing != null,
       activeCycleId: ongoing?.serverId,
@@ -125,16 +190,16 @@ class CycleRepository {
       latestPeriodEnd: active.periodEnd == null
           ? null
           : parseIsoDate(active.periodEnd!),
-      predictedCycleLength: null,
-      predictedNextPeriod: cache?.predictedNextPeriod == null
+      predictedCycleLength: cache?.predictedCycleLength,
+      predictedNextPeriod: cachedPredIso == null
           ? null
-          : parseIsoDate(cache!.predictedNextPeriod!),
-      daysUntilNextPeriod: cache?.daysUntilNextPeriod,
-      predictionStatus: cache?.predictionStatus,
+          : parseIsoDate(cachedPredIso),
+      daysUntilNextPeriod: daysUntil,
+      predictionStatus: predStatus,
       predictionConfidence: cache?.predictionConfidence ?? 'None',
       predictionSource: null,
-      averageCycleLength: cache?.averageCycleLength?.round(),
-      averagePeriodLength: cache?.averagePeriodLength?.round(),
+      averageCycleLength: _roundObservedAverage(averages.cycle),
+      averagePeriodLength: _roundObservedAverage(averages.period),
     );
   }
 
@@ -157,10 +222,8 @@ class CycleRepository {
     ];
   }
 
-  HistorySummaryResponse _assembleHistory(
-    List<LocalCycle> rows,
-    PredictionCacheData? cache,
-  ) {
+  HistorySummaryResponse _assembleHistory(List<LocalCycle> rows) {
+    final averages = _observedAverages(rows);
     final asc = rows.toList();
     final entries = <HistoryPeriodEntry>[];
     for (var i = 0; i < asc.length; i++) {
@@ -185,8 +248,8 @@ class CycleRepository {
     }
     return HistorySummaryResponse(
       totalPeriodsLogged: rows.length,
-      averageCycleLength: cache?.averageCycleLength,
-      averagePeriodLength: cache?.averagePeriodLength,
+      averageCycleLength: averages.cycle,
+      averagePeriodLength: averages.period,
       cycleVariabilityStdDev: null,
       history: entries.reversed.toList(),
       symptomFrequencies: const {},
@@ -200,8 +263,9 @@ class CycleRepository {
     String userId,
     List<CycleResponse> server,
   ) async {
-    final rows = await _localRows(userId);
     await db.transaction(() async {
+      // Check edit state while holding the same transaction as the merge.
+      final rows = await _localRows(userId);
       for (final s in server) {
         final sStart = toIsoDate(s.periodStart);
         final sEnd = s.periodEnd == null ? null : toIsoDate(s.periodEnd!);
@@ -265,6 +329,10 @@ class CycleRepository {
           PredictionCacheCompanion.insert(
             userId: userId,
             phase: Value(current.phase),
+            phaseCycleStart: Value(current.latestPeriodStart == null
+                ? null
+                : toIsoDate(current.latestPeriodStart!)),
+            phaseCycleDay: Value(current.currentCycleDay),
             predictedNextPeriod: Value(
               current.predictedNextPeriod == null
                   ? null
@@ -273,6 +341,7 @@ class CycleRepository {
             daysUntilNextPeriod: Value(current.daysUntilNextPeriod),
             predictionStatus: Value(current.predictionStatus),
             predictionConfidence: Value(current.predictionConfidence),
+            predictedCycleLength: Value(current.predictedCycleLength),
             averageCycleLength: Value(current.averageCycleLength?.toDouble()),
             averagePeriodLength: Value(current.averagePeriodLength?.toDouble()),
             fetchedAt: Value(DateTime.now()),
@@ -333,7 +402,7 @@ class CycleRepository {
     if (rows.isEmpty && cache == null) {
       return const NoData();
     }
-    final view = _assembleHistory(rows, cache);
+    final view = _assembleHistory(rows);
     if (_hasConflict(rows)) {
       return ConflictState(view, 'One entry needs review.');
     }
@@ -411,14 +480,12 @@ class CycleRepository {
         rows = await _localRows(userId);
         final current = await api.fetchCurrentCycle();
         await _storePredictionCache(userId, current);
-        cache = await _cache(userId);
         // History averages ride on the shared cache row.
         if (history.averageCycleLength != null ||
             history.averagePeriodLength != null) {
           await _storeHistoryAverages(userId, history);
-          cache = await _cache(userId);
         }
-        return Fresh(_assembleHistory(rows, cache));
+        return Fresh(_assembleHistory(rows));
       } on NetworkUnavailable catch (e) {
         return Unavailable(e.message);
       } on ServerError catch (e) {
@@ -432,7 +499,7 @@ class CycleRepository {
     final ok = await _refreshFromRemote(userId);
     rows = await _localRows(userId);
     cache = await _cache(userId);
-    final view = _assembleHistory(rows, cache);
+    final view = _assembleHistory(rows);
     if (!ok) {
       if (_hasConflict(rows)) {
         return ConflictState(view, 'One entry needs review.');
@@ -451,22 +518,13 @@ class CycleRepository {
     String userId,
     HistorySummaryResponse history,
   ) async {
-    final existing = await _cache(userId);
-    await db
-        .into(db.predictionCache)
-        .insertOnConflictUpdate(
-          PredictionCacheCompanion.insert(
-            userId: userId,
-            phase: Value(existing?.phase),
-            predictedNextPeriod: Value(existing?.predictedNextPeriod),
-            daysUntilNextPeriod: Value(existing?.daysUntilNextPeriod),
-            predictionStatus: Value(existing?.predictionStatus),
-            predictionConfidence: Value(existing?.predictionConfidence),
-            averageCycleLength: Value(history.averageCycleLength),
-            averagePeriodLength: Value(history.averagePeriodLength),
-            fetchedAt: Value(existing?.fetchedAt ?? DateTime.now()),
-          ),
-        );
+    await db.into(db.predictionCache).insertOnConflictUpdate(
+      PredictionCacheCompanion.insert(
+        userId: userId,
+        averageCycleLength: Value(history.averageCycleLength),
+        averagePeriodLength: Value(history.averagePeriodLength),
+      ),
+    );
   }
 
   Future<DataState<List<CycleResponse>>> loadCycles(String userId) async {

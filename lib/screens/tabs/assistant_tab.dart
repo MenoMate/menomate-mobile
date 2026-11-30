@@ -3,14 +3,19 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../data/sync_policy.dart';
 import '../../models/care.dart';
+import '../../providers/care_consent_provider.dart';
 import '../../providers/care_session_provider.dart';
+import '../../providers/cycle_provider.dart';
 import '../../providers/offline_mode_provider.dart';
+import '../../providers/wearable_config_provider.dart';
 import '../../widgets/care_message_bubble.dart';
+import '../../widgets/care_sharing_choices.dart';
 import '../../widgets/menomate_logo.dart';
+import '../../widgets/period_tracker_button.dart';
 import '../../services/api_service.dart';
 import '../../services/ble_service.dart';
-import '../home_screen.dart';
 
 class AssistantTab extends ConsumerStatefulWidget {
   const AssistantTab({super.key});
@@ -112,10 +117,16 @@ class _AssistantTabState extends ConsumerState<AssistantTab> {
     try {
       ref.read(careSessionProvider.notifier).addUserTurn(text, topic: topic);
       final api = ref.read(apiServiceProvider);
+      final consent = ref.read(careConsentProvider);
+      final canPersonalize = consent.canShareSavedRecords;
       final request = buildCareRequest(
         text: text,
         intent: topic,
         priorTurns: priorTurns,
+        consentGranted: canPersonalize,
+        allowedCategories: canPersonalize
+            ? consent.allowedCategories.toList()
+            : null,
       );
 
       final response = await api.postCareInteraction(request);
@@ -139,6 +150,7 @@ class _AssistantTabState extends ConsumerState<AssistantTab> {
             'tier': response.tier,
             'actions': response.actions,
             'therapyProfile': response.therapyProfile,
+            'insights': response.insights,
             'isAi': response.isAiGenerated,
             'disclaimer': response.disclaimer,
           });
@@ -171,63 +183,98 @@ class _AssistantTabState extends ConsumerState<AssistantTab> {
     });
   }
 
-  /// Semantic action routing: the backend-chosen id decides, never the
-  /// display label. Pure [resolveCareActionTarget] mapping underneath.
+  Future<void> _openCarePreferencesSheet() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) => CarePreferencesSheet(api: ref.read(apiServiceProvider)),
+    );
+  }
+
+  Future<void> _confirmPeriodStart() {
+    return showDialog<void>(
+      context: context,
+      builder: (dialogContext) => Consumer(
+        builder: (context, ref, _) {
+          final cycleState = ref.watch(currentCycleProvider);
+          final cycle = cycleState.value?.dataOrNull;
+          final alreadyOngoing = cycle?.isOngoing ?? cycle?.isBleeding ?? false;
+          final loading = cycleState.isLoading && !cycleState.hasValue;
+
+          return AlertDialog(
+            title: const Text('Log period start'),
+            scrollable: true,
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (loading)
+                  const Center(child: CircularProgressIndicator())
+                else if (alreadyOngoing)
+                  const Text('A period is already marked as ongoing.')
+                else ...[
+                  const Text('Record today as the first day of your period?'),
+                  const SizedBox(height: 12),
+                  PeriodTrackerButton(
+                    isOngoing: false,
+                    onStartSaved: () {
+                      if (dialogContext.mounted &&
+                          ModalRoute.of(dialogContext)?.isCurrent == true) {
+                        Navigator.of(dialogContext).pop();
+                      }
+                    },
+                  ),
+                ],
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: Text(alreadyOngoing ? 'Close' : 'Cancel'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _showEmergencyInfo() {
+    return showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text(careEmergencyHelpLabel),
+        scrollable: true,
+        content: const Text(
+          'Please seek immediate medical attention. Contact emergency services or go to the nearest emergency medical facility right away.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// The backend selects the destination by action ID.
   void _handleActionTap(CareAction action) {
     switch (resolveCareActionTarget(action.id)) {
       case CareActionTarget.logger:
         context.push('/logger');
-      case CareActionTarget.historyTab:
-        // History is a pushed detail route, not a tab: back returns here.
+      case CareActionTarget.periodStart:
+        _confirmPeriodStart();
+      case CareActionTarget.calendar:
+        context.push('/calendar');
+      case CareActionTarget.history:
         context.push('/history');
-      case CareActionTarget.homeTab:
-        // Navigate to Home tab (index 0) where the wearable telemetry card is located
-        ref.read(homeTabIndexProvider.notifier).setIndex(0);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Use the MenoMate Wearable card on Home to scan and pair your device.',
-            ),
-            duration: Duration(seconds: 2),
-          ),
-        );
-      case CareActionTarget.emergencyInfo:
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Please contact emergency services or your doctor directly.',
-            ),
-            duration: Duration(seconds: 3),
-          ),
-        );
+      case CareActionTarget.device:
       case CareActionTarget.therapy:
-        // Step 7 — truthful therapy behavior. BLE control is not
-        // implemented (BleService.sendTherapyCommand is a stub), so a tap
-        // must never claim therapy started and must never fire parameters.
-        // The approved setup stays pending until a real BLE write lands.
-        final bleService = ref.read(bleServiceProvider);
-        if (!bleService.isConnected) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text(
-                'Wearable not connected. Pair your device to use the recommended setup.',
-              ),
-              duration: Duration(seconds: 2),
-            ),
-          );
-        } else {
-          debugPrint(
-            'Therapy start requested (${action.label}) — BLE control not yet implemented.',
-          );
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text(
-                "Therapy control isn't available yet — the approved setup will apply once BLE control lands.",
-              ),
-              duration: Duration(seconds: 3),
-            ),
-          );
-        }
+        context.push('/device');
+      case CareActionTarget.emergencyInfo:
+        _showEmergencyInfo();
       case CareActionTarget.none:
         break;
     }
@@ -251,17 +298,37 @@ class _AssistantTabState extends ConsumerState<AssistantTab> {
           children: [
             const MenoMateBrandLogo(size: 32),
             const SizedBox(width: 10),
-            Text(
-              'MenoMate Care',
-              style: TextStyle(
-                color: colorScheme.onSurface,
-                fontWeight: FontWeight.bold,
-                fontSize: 20,
+            Flexible(
+              child: Text(
+                'MenoMate Care',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: colorScheme.onSurface,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 20,
+                ),
               ),
             ),
           ],
         ),
         actions: [
+          if (!ref.watch(isOfflineTrackingProvider))
+            IconButton(
+              tooltip: 'Care privacy & context',
+              icon: Icon(
+                ref.watch(careConsentProvider).canShareSavedRecords
+                    ? Icons.verified_user_outlined
+                    : Icons.privacy_tip_outlined,
+              ),
+              onPressed: _isLoading ? null : _openConsentSheet,
+            ),
+          if (!ref.watch(isOfflineTrackingProvider))
+            IconButton(
+              tooltip: 'Care preferences',
+              icon: const Icon(Icons.tune_outlined),
+              onPressed: _isLoading ? null : _openCarePreferencesSheet,
+            ),
           IconButton(
             tooltip: 'Start new chat',
             icon: const Icon(Icons.add_comment_outlined),
@@ -272,6 +339,39 @@ class _AssistantTabState extends ConsumerState<AssistantTab> {
       body: SafeArea(
         child: Column(
           children: [
+            if (_messages.any((message) => message['tier'] == 'urgent'))
+              MaterialBanner(
+                backgroundColor: colorScheme.errorContainer,
+                content: Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    'Seek immediate medical attention.',
+                    style: TextStyle(color: colorScheme.onErrorContainer),
+                  ),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: _showEmergencyInfo,
+                    child: const Text('Help information'),
+                  ),
+                ],
+              ),
+            if (!ref.watch(isOfflineTrackingProvider) &&
+                !ref.watch(careConsentProvider).consentGranted &&
+                !ref.watch(careConsentProvider).promptDismissed)
+              _CareConsentBanner(
+                onDecline: () => ref
+                    .read(careConsentProvider.notifier)
+                    .dismissPromptWithoutConsent(),
+                onConfigure: _openConsentSheet,
+              ),
+            if (ref.watch(careConsentProvider).syncPending)
+              const Padding(
+                padding: EdgeInsets.all(8),
+                child: Text(
+                  'Saved-record sharing is paused until your privacy change syncs.',
+                ),
+              ),
             // Conversation or Empty State
             Expanded(
               child: _messages.isEmpty
@@ -415,6 +515,9 @@ class _AssistantTabState extends ConsumerState<AssistantTab> {
     return CareMessageBubble(
       message: msg,
       bleConnected: bleConnected,
+      hardwareSafetyValidated: ref
+          .watch(wearableConfigProvider)
+          .hardwareSafetyValidated,
       onAction: _handleActionTap,
     );
   }
@@ -455,12 +558,12 @@ class _AssistantTabState extends ConsumerState<AssistantTab> {
           const SizedBox(width: 8),
           IconButton.filled(
             icon: _isLoading
-                ? const SizedBox(
+                ? SizedBox(
                     width: 18,
                     height: 18,
                     child: CircularProgressIndicator(
                       strokeWidth: 2,
-                      color: Colors.white,
+                      color: colorScheme.onPrimary,
                     ),
                   )
                 : const Icon(Icons.send_rounded, size: 20),
@@ -469,6 +572,299 @@ class _AssistantTabState extends ConsumerState<AssistantTab> {
                 : () {
                     _sendMessage(_textController.text);
                   },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _openConsentSheet() {
+    return showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (context) {
+        final scheme = Theme.of(context).colorScheme;
+        return SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Care Personalization & Privacy',
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Online Care sends your message to MenoMate’s backend and the external AI provider. Earlier messages you wrote in this chat may also be sent. You can separately allow selected saved records to personalize replies.',
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: scheme.secondary,
+                    height: 1.35,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                CareSharingChoices(onSaved: () => Navigator.of(context).pop()),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class CarePreferencesSheet extends StatefulWidget {
+  final ApiService api;
+
+  const CarePreferencesSheet({super.key, required this.api});
+
+  @override
+  State<CarePreferencesSheet> createState() => _CarePreferencesSheetState();
+}
+
+class _CarePreferencesSheetState extends State<CarePreferencesSheet> {
+  final _keyController = TextEditingController();
+  final _valueController = TextEditingController();
+  List<CareMemoryItem> _items = [];
+  bool _loading = true;
+  bool _saving = false;
+  String? _error;
+  String? _actionError;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    if (mounted) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
+    try {
+      final loaded = await widget.api.fetchCareMemories();
+      if (mounted) {
+        setState(() {
+          _items = loaded;
+          _loading = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _error = 'Could not load saved preferences. Check your connection and try again.';
+          _loading = false;
+        });
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _keyController.dispose();
+    _valueController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(
+          20,
+          8,
+          20,
+          24 + MediaQuery.of(context).viewInsets.bottom,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(
+              'Saved Care Preferences',
+              style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'When you share Saved Care preferences in Care privacy, they can inform online pattern summaries. You can remove a preference anytime.',
+              style: TextStyle(fontSize: 12, color: scheme.secondary),
+            ),
+            const SizedBox(height: 12),
+            if (_loading)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 16),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else if (_error != null)
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    _error!,
+                    style: TextStyle(color: scheme.error, fontSize: 13),
+                  ),
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    onPressed: _load,
+                    icon: const Icon(Icons.refresh, size: 16),
+                    label: const Text('Retry'),
+                  ),
+                ],
+              )
+            else if (_items.isEmpty)
+              const Text(
+                'No saved Care preferences yet.',
+                style: TextStyle(fontSize: 13),
+              )
+            else
+              for (final item in _items)
+                ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(item.value),
+                  subtitle: Text('${item.category} · ${item.key}'),
+                  trailing: IconButton(
+                    icon: const Icon(Icons.delete_outline, size: 18),
+                    onPressed: () async {
+                      setState(() => _actionError = null);
+                      try {
+                        await widget.api.deleteCareMemory(item.id);
+                        if (mounted) {
+                          setState(() {
+                            _items = _items
+                                .where((m) => m.id != item.id)
+                                .toList();
+                          });
+                        }
+                      } catch (_) {
+                        if (mounted) {
+                          setState(() {
+                            _actionError = 'Could not remove preference. Check your connection and try again.';
+                          });
+                        }
+                      }
+                    },
+                  ),
+                ),
+            if (_actionError != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                _actionError!,
+                style: TextStyle(color: scheme.error, fontSize: 12),
+              ),
+            ],
+            const Divider(height: 20),
+            TextField(
+              controller: _keyController,
+              decoration: const InputDecoration(
+                labelText: 'Preference topic (e.g. tone)',
+                isDense: true,
+              ),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _valueController,
+              decoration: const InputDecoration(
+                labelText: 'Preference (e.g. Keep answers brief)',
+                isDense: true,
+              ),
+            ),
+            const SizedBox(height: 12),
+            ElevatedButton(
+              onPressed: _saving
+                  ? null
+                  : () async {
+                      final k = _keyController.text.trim();
+                      final v = _valueController.text.trim();
+                      if (k.isEmpty || v.isEmpty) return;
+                      setState(() {
+                        _saving = true;
+                        _actionError = null;
+                      });
+                      try {
+                        final created = await widget.api.upsertCareMemory(
+                          category: 'care_preference',
+                          key: k,
+                          value: v,
+                        );
+                        _keyController.clear();
+                        _valueController.clear();
+                        if (mounted) {
+                          setState(() {
+                            _items = [
+                              created,
+                              ..._items.where((m) => m.id != created.id),
+                            ];
+                          });
+                        }
+                      } catch (_) {
+                        if (mounted) {
+                          setState(() {
+                            _actionError = 'Could not save preference. Check your connection and try again.';
+                          });
+                        }
+                      } finally {
+                        if (mounted) setState(() => _saving = false);
+                      }
+                    },
+              child: const Text('Save Preference'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _CareConsentBanner extends StatelessWidget {
+  final VoidCallback onDecline;
+  final VoidCallback onConfigure;
+
+  const _CareConsentBanner({
+    required this.onDecline,
+    required this.onConfigure,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: scheme.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: scheme.outline),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Personalize MenoMate Care?',
+            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'The external AI provider may receive your message and earlier messages you wrote in this chat. Sharing selected saved records is a separate choice.',
+            style: TextStyle(fontSize: 12, color: scheme.secondary),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            children: [
+              FilledButton.tonal(
+                onPressed: onConfigure,
+                child: const Text('Choose categories'),
+              ),
+              TextButton(onPressed: onDecline, child: const Text('Not now')),
+            ],
           ),
         ],
       ),

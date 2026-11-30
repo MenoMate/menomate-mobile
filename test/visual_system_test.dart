@@ -131,7 +131,9 @@ void main() {
       final paint = tester.widget<CustomPaint>(
         find.descendant(
           of: find.byType(InteractiveCycleRing),
-          matching: find.byType(CustomPaint),
+          matching: find.byWidgetPredicate(
+            (w) => w is CustomPaint && w.painter is CycleRingPainter,
+          ),
         ),
       );
       return paint.painter! as CycleRingPainter;
@@ -142,10 +144,12 @@ void main() {
     ) async {
       await tester.pumpWidget(
         const MaterialApp(
-          home: InteractiveCycleRing(
-            phase: 'menstrual',
-            currentDay: 2,
-            cycleLength: 28,
+          home: Scaffold(
+            body: InteractiveCycleRing(
+              phase: 'menstrual',
+              currentDay: 2,
+              cycleLength: 28,
+            ),
           ),
         ),
       );
@@ -163,10 +167,12 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           theme: MenoMateTheme.starryNightTheme,
-          home: const InteractiveCycleRing(
-            phase: 'follicular',
-            currentDay: 7,
-            cycleLength: 28,
+          home: const Scaffold(
+            body: InteractiveCycleRing(
+              phase: 'follicular',
+              currentDay: 7,
+              cycleLength: 28,
+            ),
           ),
         ),
       );
@@ -196,11 +202,11 @@ void main() {
     testWidgets('start-logging uses primary rose', (tester) async {
       await pumpTracker(tester, false);
       final style = tester
-          .widget<ElevatedButton>(find.byType(ElevatedButton))
+          .widget<OutlinedButton>(find.byType(OutlinedButton))
           .style;
       expect(
-        style?.backgroundColor?.resolve({}),
-        MenoMateTheme.sakuraTheme.colorScheme.primary,
+        style?.side?.resolve({})?.color,
+        MenoMateTheme.sakuraTheme.colorScheme.primary.withValues(alpha: 0.65),
       );
     });
 
@@ -632,6 +638,10 @@ void main() {
       tester,
     ) async {
       await pumpLogger(tester);
+      await tester.ensureVisible(find.text('Cycle details'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cycle details'));
+      await tester.pumpAndSettle();
       // 'Light' labels both the Flow and Discharge options; the Flow
       // section precedes Discharge, so .first is the flow chip.
       await tester.ensureVisible(find.text('Light').first);

@@ -11,7 +11,8 @@ import '../models/care.dart';
 /// never restored across app restarts (fresh container = empty).
 final careSessionProvider =
     NotifierProvider<CareSessionNotifier, List<CareTurn>>(
-        CareSessionNotifier.new);
+      CareSessionNotifier.new,
+    );
 
 class CareSessionNotifier extends Notifier<List<CareTurn>> {
   /// Maximum retained completed turns.
@@ -32,7 +33,11 @@ class CareSessionNotifier extends Notifier<List<CareTurn>> {
     _add(CareTurn(role: 'user', text: text, topic: topic));
   }
 
-  void addCareTurn(String text, {String? topic, Map<String, String> facts = const {}}) {
+  void addCareTurn(
+    String text, {
+    String? topic,
+    Map<String, String> facts = const {},
+  }) {
     _add(CareTurn(role: 'care', text: text, topic: topic, facts: facts));
   }
 
@@ -51,10 +56,14 @@ CareInteractionRequest buildCareRequest({
   required String text,
   required String intent,
   required List<CareTurn> priorTurns,
+  bool consentGranted = false,
+  List<String>? allowedCategories,
 }) {
   return CareInteractionRequest(
     intent: intent,
     userMessage: text,
     recentTurns: List.unmodifiable(priorTurns),
+    consentGranted: consentGranted,
+    allowedCategories: consentGranted ? allowedCategories : const [],
   );
 }
