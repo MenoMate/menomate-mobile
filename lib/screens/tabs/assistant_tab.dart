@@ -296,7 +296,7 @@ class _AssistantTabState extends ConsumerState<AssistantTab> {
             if (ref.watch(careConsentProvider).syncPending)
               const Padding(
                 padding: EdgeInsets.all(8),
-                child: Text('Care privacy change pending server sync.'),
+                child: Text('Saved-record sharing is paused until your privacy change syncs.'),
               ),
             // Conversation or Empty State
             Expanded(
@@ -533,7 +533,7 @@ class _AssistantTabState extends ConsumerState<AssistantTab> {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      'Online Care chat sends the message you type to MenoMate\u2019s backend and the external AI provider to generate a reply. Separately, you control whether your saved app records are included:',
+                      'Online Care sends your message to MenoMate’s backend and the external AI provider. Earlier messages you wrote in this chat may also be sent. You can separately allow selected saved records to personalize replies.',
                       style: TextStyle(
                         fontSize: 13,
                         color: scheme.secondary,
@@ -929,7 +929,7 @@ class _CareConsentBanner extends StatelessWidget {
           ),
           const SizedBox(height: 4),
           Text(
-            'Online chat processes the message you type. Separately, you can allow Care to include selected saved records (cycle, daily logs, device, or memories). Declining never affects offline tracking.',
+            'The external AI provider may receive your message and earlier messages you wrote in this chat. Sharing selected saved records is a separate choice.',
             style: TextStyle(fontSize: 12, color: scheme.secondary),
           ),
           const SizedBox(height: 8),
