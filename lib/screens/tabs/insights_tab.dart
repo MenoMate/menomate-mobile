@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart' show DateFormat;
@@ -205,17 +207,17 @@ class _CycleTrendsCard extends ConsumerWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'You\u2019ve logged ${cycles.length} ${cycles.length == 1 ? 'cycle' : 'cycles'} (all recorded history).',
+                'You\u2019ve logged ${cycles.length} ${cycles.length == 1 ? 'period start' : 'period starts'} in your history.',
                 style: TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.bold,
                   color: colorScheme.onSurface,
                 ),
               ),
-              if (cycleSeries.length >= 2) ...[
+              if (cycleSeries.isNotEmpty) ...[
                 const SizedBox(height: 12),
                 Text(
-                  'Latest ${cycleSeries.length} observed cycle lengths (start-to-start)',
+                  'Latest ${cycleSeries.length} observed cycle lengths (days, start to start)',
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
@@ -223,22 +225,19 @@ class _CycleTrendsCard extends ConsumerWidget {
                   ),
                 ),
                 const SizedBox(height: 6),
-                SizedBox(
+                _TrendChart(
                   height: 98,
-                  width: double.infinity,
-                  child: CustomPaint(
-                    painter: _TrendBarsPainter(
-                      values: [for (final e in cycleSeries) e.days],
-                      subLabels: [for (final e in cycleSeries) shortDate(e.startDate)],
-                      barColor: colorScheme.tertiary,
-                      labelColor: colorScheme.secondary,
-                    ),
-                  ),
+                  values: [for (final e in cycleSeries) e.days],
+                  subLabels: [
+                    for (final e in cycleSeries) shortDate(e.startDate),
+                  ],
+                  barColor: colorScheme.tertiary,
+                  labelColor: colorScheme.secondary,
                 ),
               ] else ...[
                 const SizedBox(height: 8),
                 Text(
-                  'Log at least 3 period starts to chart start-to-start cycle lengths.',
+                  'Two period starts are needed to measure a cycle length.',
                   style: TextStyle(
                     fontSize: 12,
                     color: colorScheme.secondary,
@@ -246,7 +245,7 @@ class _CycleTrendsCard extends ConsumerWidget {
                   ),
                 ),
               ],
-              if (periodSeries.length >= 2) ...[
+              if (periodSeries.isNotEmpty) ...[
                 const SizedBox(height: 12),
                 Text(
                   'Latest ${periodSeries.length} recorded period durations (days)',
@@ -257,17 +256,14 @@ class _CycleTrendsCard extends ConsumerWidget {
                   ),
                 ),
                 const SizedBox(height: 6),
-                SizedBox(
+                _TrendChart(
                   height: 98,
-                  width: double.infinity,
-                  child: CustomPaint(
-                    painter: _TrendBarsPainter(
-                      values: [for (final e in periodSeries) e.days],
-                      subLabels: [for (final e in periodSeries) shortDate(e.startDate)],
-                      barColor: colorScheme.primary,
-                      labelColor: colorScheme.secondary,
-                    ),
-                  ),
+                  values: [for (final e in periodSeries) e.days],
+                  subLabels: [
+                    for (final e in periodSeries) shortDate(e.startDate),
+                  ],
+                  barColor: colorScheme.primary,
+                  labelColor: colorScheme.secondary,
                 ),
               ],
             ],
@@ -288,6 +284,55 @@ class _CycleTrendsCard extends ConsumerWidget {
   }
 }
 
+class _TrendChart extends StatelessWidget {
+  final double height;
+  final List<int> values;
+  final List<String> subLabels;
+  final int? fixedMax;
+  final Color barColor;
+  final Color labelColor;
+
+  const _TrendChart({
+    required this.height,
+    required this.values,
+    required this.subLabels,
+    this.fixedMax,
+    required this.barColor,
+    required this.labelColor,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final scale = MediaQuery.textScalerOf(context);
+    final factor = scale.scale(11) / 11;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = math.max(
+          constraints.maxWidth,
+          values.length * 36 * factor,
+        );
+        return SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: SizedBox(
+            width: width,
+            height: height + 32 * (factor - 1),
+            child: CustomPaint(
+              painter: _TrendBarsPainter(
+                values: values,
+                subLabels: subLabels,
+                fixedMax: fixedMax,
+                barColor: barColor,
+                labelColor: labelColor,
+                textScaler: scale,
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
 /// Minimal bar chart: one rounded bar per value, scaled to the max, with
 /// the day count under each bar. No gridlines, no smoothing, no trend
 /// line — the bars show exactly what was logged and nothing more.
@@ -297,6 +342,7 @@ class _TrendBarsPainter extends CustomPainter {
   final int? fixedMax;
   final Color barColor;
   final Color labelColor;
+  final TextScaler textScaler;
 
   _TrendBarsPainter({
     required this.values,
@@ -304,6 +350,7 @@ class _TrendBarsPainter extends CustomPainter {
     this.fixedMax,
     required this.barColor,
     required this.labelColor,
+    required this.textScaler,
   });
 
   @override
@@ -312,7 +359,7 @@ class _TrendBarsPainter extends CustomPainter {
     final maxValue = fixedMax ?? values.reduce((a, b) => a > b ? a : b);
     if (maxValue <= 0) return;
     final hasSub = subLabels != null && subLabels!.length == values.length;
-    final labelReserve = hasSub ? 32.0 : 20.0;
+    final labelReserve = textScaler.scale(hasSub ? 32 : 20);
     final chartHeight = size.height - labelReserve;
     final slot = size.width / values.length;
     final barWidth = (slot * 0.5).clamp(12.0, 36.0);
@@ -337,6 +384,7 @@ class _TrendBarsPainter extends CustomPainter {
           style: TextStyle(fontSize: 11, color: labelColor),
         ),
         textDirection: TextDirection.ltr,
+        textScaler: textScaler,
       )..layout(maxWidth: slot);
       labelPainter.paint(
         canvas,
@@ -352,10 +400,14 @@ class _TrendBarsPainter extends CustomPainter {
             ),
           ),
           textDirection: TextDirection.ltr,
+          textScaler: textScaler,
         )..layout(maxWidth: slot);
         subPainter.paint(
           canvas,
-          Offset(centerX - subPainter.width / 2, chartHeight + 17),
+          Offset(
+            centerX - subPainter.width / 2,
+            chartHeight + textScaler.scale(17),
+          ),
         );
       }
     }
@@ -367,7 +419,8 @@ class _TrendBarsPainter extends CustomPainter {
         oldDelegate.subLabels != subLabels ||
         oldDelegate.fixedMax != fixedMax ||
         oldDelegate.barColor != barColor ||
-        oldDelegate.labelColor != labelColor;
+        oldDelegate.labelColor != labelColor ||
+        oldDelegate.textScaler != textScaler;
   }
 }
 
@@ -409,20 +462,18 @@ class _SymptomPatternsCard extends ConsumerWidget {
               : (stats == null &&
                     fallbackFreqs != null &&
                     fallbackFreqs.isNotEmpty)
-                  ? ((fallbackFreqs.entries.toList()
-                        ..sort((a, b) => b.value.compareTo(a.value)))
-                      .take(5)
-                      .map((e) => (
-                            symptom: e.key,
-                            count: e.value,
-                            avgSeverity: null as double?,
-                          ))
-                      .toList())
-                  : const <({
-                      String symptom,
-                      int count,
-                      double? avgSeverity,
-                    })>[];
+              ? ((fallbackFreqs.entries.toList()
+                      ..sort((a, b) => b.value.compareTo(a.value)))
+                    .take(5)
+                    .map(
+                      (e) => (
+                        symptom: e.key,
+                        count: e.value,
+                        avgSeverity: null as double?,
+                      ),
+                    )
+                    .toList())
+              : const <({String symptom, int count, double? avgSeverity})>[];
 
           if (entries.isEmpty) {
             return Text(
@@ -469,8 +520,9 @@ class _SymptomPatternsCard extends ConsumerWidget {
                     final sevText = entry.avgSeverity != null
                         ? ' · avg ${entry.avgSeverity!.toStringAsFixed(1)}/5'
                         : '';
-                    final windowText =
-                        topWindow != null ? ' · most often $topWindow' : '';
+                    final windowText = topWindow != null
+                        ? ' · most often $topWindow'
+                        : '';
                     final ratio = topCount > 0
                         ? (entry.count / topCount).clamp(0.1, 1.0)
                         : 0.0;
@@ -512,8 +564,9 @@ class _SymptomPatternsCard extends ConsumerWidget {
                             child: LinearProgressIndicator(
                               value: ratio,
                               minHeight: 6,
-                              backgroundColor:
-                                  colorScheme.primary.withValues(alpha: 0.12),
+                              backgroundColor: colorScheme.primary.withValues(
+                                alpha: 0.12,
+                              ),
                               valueColor: AlwaysStoppedAnimation<Color>(
                                 entry.count == 1
                                     ? colorScheme.secondary
@@ -532,7 +585,8 @@ class _SymptomPatternsCard extends ConsumerWidget {
                                 ),
                               ),
                             )
-                          else if (sevText.isNotEmpty || windowText.isNotEmpty) ...[
+                          else if (sevText.isNotEmpty ||
+                              windowText.isNotEmpty) ...[
                             const SizedBox(height: 4),
                             Text(
                               'Logged ${entry.count}x$sevText$windowText',
@@ -621,107 +675,90 @@ class _LearnCard extends StatelessWidget {
       icon: Icons.track_changes_outlined,
       title: 'Common concerns',
       subtitle: 'What to track for cramps, heavy flow, PMS, and fatigue.',
-      intro:
-          'Recording concrete details helps you and a clinician see whether symptoms follow a cycle pattern or are changing over time.',
+      intro: 'Recording concrete details helps you and a clinician see whether symptoms follow a cycle pattern or are changing over time.',
       sections: [
         _LearnSectionItem(
           heading: 'Cramps & pelvic pain',
-          body:
-              'Primary dysmenorrhea is caused by uterine prostaglandins and usually peaks in the first 1–3 days of bleeding.',
+          body: 'Primary dysmenorrhea is caused by uterine prostaglandins and usually peaks in the first 1–3 days of bleeding.',
           trackNote: 'Pain score (0–10), cycle day, and heat/rest relief.',
-          clinicianNote:
-              'Seek evaluation if pain stops daily activities, worsens over cycles, or occurs outside bleeding.',
+          clinicianNote: 'Seek evaluation if pain stops daily activities, worsens over cycles, or occurs outside bleeding.',
         ),
         _LearnSectionItem(
           heading: 'Heavy menstrual bleeding',
-          body:
-              'Consistently heavy bleeding can interfere with daily life and lower iron stores over time.',
-          trackNote: 'Flow intensity, number of bleeding days, and clots/fatigue.',
-          clinicianNote:
-              'Consult a clinician if bleeding regularly lasts >7–8 days or you soak through a pad/tampon hourly for 2+ hours.',
+          body: 'Consistently heavy bleeding can interfere with daily life and lower iron stores over time.',
+          trackNote:
+              'Flow intensity, number of bleeding days, and clots/fatigue.',
+          clinicianNote: 'Consult a clinician if bleeding regularly lasts >7–8 days or you soak through a pad/tampon hourly for 2+ hours.',
         ),
         _LearnSectionItem(
           heading: 'PMS & mood shifts',
-          body:
-              'Luteal-phase hormone shifts commonly coincide with irritability, low mood, bloating, or breast tenderness that ease after bleeding starts.',
+          body: 'Luteal-phase hormone shifts commonly coincide with irritability, low mood, bloating, or breast tenderness that ease after bleeding starts.',
           trackNote: 'Moods, bloating, sleep/fatigue, and cycle day.',
-          clinicianNote:
-              'Discuss persistent or severe premenstrual distress (such as PMDD symptoms) with a healthcare provider.',
+          clinicianNote: 'Discuss persistent or severe premenstrual distress (such as PMDD symptoms) with a healthcare provider.',
         ),
         _LearnSectionItem(
           heading: 'Irregular or delayed periods',
-          body:
-              'Occasional variation is normal, especially during stress or perimenopause, while repeated cycles <21 or >35 days deserve review.',
+          body: 'Occasional variation is normal, especially during stress or perimenopause, while repeated cycles <21 or >35 days deserve review.',
           trackNote: 'All period start/end dates and flow changes.',
         ),
       ],
-      sourceNote: 'Based on ACOG & NHS patient education. Not a medical diagnosis.',
+      sourceNote:
+          'Based on ACOG & NHS patient education. Not a medical diagnosis.',
     ),
     _LearnTopic(
       icon: Icons.medical_information_outlined,
       title: 'Health conditions guide',
-      subtitle: 'Delayed periods, PCOS, endometriosis, fibroids, thyroid & more.',
-      intro:
-          'These medically recognized conditions can affect menstrual patterns. MenoMate cannot diagnose conditions — use this guide to understand what observations are helpful to share with a clinician.',
+      subtitle:
+          'Delayed periods, PCOS, endometriosis, fibroids, thyroid & more.',
+      intro: 'These medically recognized conditions can affect menstrual patterns. MenoMate cannot diagnose conditions — use this guide to understand what observations are helpful to share with a clinician.',
       sections: [
         _LearnSectionItem(
           heading: 'Delayed or missed periods (amenorrhea / oligomenorrhea)',
-          body:
-              'Cycles >35 days apart or missed periods can stem from stress, sudden weight/exercise changes, PCOS, thyroid disorders, high prolactin, or pregnancy (if applicable).',
+          body: 'Cycles >35 days apart or missed periods can stem from stress, sudden weight/exercise changes, PCOS, thyroid disorders, high prolactin, or pregnancy (if applicable).',
           trackNote: 'Start/end dates, stress/illness notes, and accompanying symptoms.',
-          clinicianNote:
-              'See a clinician if you miss 3+ periods in a row or cycles repeatedly exceed 35 days.',
+          clinicianNote: 'See a clinician if you miss 3+ periods in a row or cycles repeatedly exceed 35 days.',
         ),
         _LearnSectionItem(
           heading: 'PCOS (Polycystic Ovary Syndrome)',
-          body:
-              'A common endocrine condition involving ovulatory irregularity and elevated androgen levels, often linked with infrequent/prolonged cycles, acne, or excess hair growth.',
+          body: 'A common endocrine condition involving ovulatory irregularity and elevated androgen levels, often linked with infrequent/prolonged cycles, acne, or excess hair growth.',
           trackNote: 'Cycle intervals, acne, low energy, and mood patterns across 3+ months.',
-          clinicianNote:
-              'Diagnosis requires clinical criteria, blood tests, and/or pelvic ultrasound.',
+          clinicianNote: 'Diagnosis requires clinical criteria, blood tests, and/or pelvic ultrasound.',
         ),
         _LearnSectionItem(
           heading: 'Endometriosis',
-          body:
-              'Tissue similar to the uterine lining grows outside the uterus, often causing severe menstrual cramps, chronic pelvic pain, lower back pain, fatigue, or painful bowel/bladder symptoms.',
+          body: 'Tissue similar to the uterine lining grows outside the uterus, often causing severe menstrual cramps, chronic pelvic pain, lower back pain, fatigue, or painful bowel/bladder symptoms.',
           trackNote: 'Pain scores (0–10) before/during/after bleeding and symptom severity.',
-          clinicianNote:
-              'Discuss progressive pelvic pain or pain that disrupts work, school, or sleep.',
+          clinicianNote: 'Discuss progressive pelvic pain or pain that disrupts work, school, or sleep.',
         ),
         _LearnSectionItem(
           heading: 'Uterine fibroids',
-          body:
-              'Benign (non-cancerous) muscle growths in the uterus that can cause heavy or prolonged bleeding, pelvic pressure, lower back ache, or frequent urination.',
-          trackNote: 'Heavy flow days, bleeding duration, and pelvic/back pain.',
+          body: 'Benign (non-cancerous) muscle growths in the uterus that can cause heavy or prolonged bleeding, pelvic pressure, lower back ache, or frequent urination.',
+          trackNote:
+              'Heavy flow days, bleeding duration, and pelvic/back pain.',
         ),
         _LearnSectionItem(
           heading: 'Thyroid & hormonal shifts',
-          body:
-              'Both hypothyroidism (underactive) and hyperthyroidism (overactive) can alter cycle frequency and flow volume alongside fatigue, temperature sensitivity, or mood changes.',
+          body: 'Both hypothyroidism (underactive) and hyperthyroidism (overactive) can alter cycle frequency and flow volume alongside fatigue, temperature sensitivity, or mood changes.',
           trackNote: 'Cycle length changes, energy/fatigue, and mood.',
         ),
         _LearnSectionItem(
           heading: 'Perimenopause transitions',
-          body:
-              'In the years before menopause, fluctuating estrogen and fewer ovulatory cycles commonly cause irregular intervals, heavier or lighter flow, hot flashes, and sleep changes.',
+          body: 'In the years before menopause, fluctuating estrogen and fewer ovulatory cycles commonly cause irregular intervals, heavier or lighter flow, hot flashes, and sleep changes.',
           trackNote: 'Cycle-length variability, flow changes, and fatigue across 3–6 months.',
         ),
         _LearnSectionItem(
           heading: 'Iron deficiency & fatigue',
-          body:
-              'Repeated heavy menstrual bleeding is a leading cause of low iron/anemia, causing persistent tiredness, shortness of breath, or dizziness.',
+          body: 'Repeated heavy menstrual bleeding is a leading cause of low iron/anemia, causing persistent tiredness, shortness of breath, or dizziness.',
           trackNote: 'Heavy flow days alongside low energy or lightheadedness.',
         ),
       ],
-      sourceNote:
-          'Educational summary aligned with ACOG, WHO, and NHS clinical guidance. Always consult a qualified clinician for diagnosis.',
+      sourceNote: 'Educational summary aligned with ACOG, WHO, and NHS clinical guidance. Always consult a qualified clinician for diagnosis.',
     ),
     _LearnTopic(
       icon: Icons.health_and_safety_outlined,
       title: 'When to seek care',
       subtitle: 'Urgent warning signs that need prompt clinical attention.',
-      intro:
-          'Do not wait for an app pattern if you experience acute or severe warning signs.',
+      intro: 'Do not wait for an app pattern if you experience acute or severe warning signs.',
       sections: [
         _LearnSectionItem(
           heading: 'Seek urgent / emergency care for:',
@@ -894,11 +931,7 @@ class _LearnCard extends StatelessWidget {
                     color: scheme.primary.withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(10),
                   ),
-                  child: Icon(
-                    _topics[i].icon,
-                    color: scheme.primary,
-                    size: 20,
-                  ),
+                  child: Icon(_topics[i].icon, color: scheme.primary, size: 20),
                 ),
                 title: Text(
                   _topics[i].title,
@@ -956,7 +989,7 @@ class _MyPatternsDetailsCard extends ConsumerWidget {
         data: (p) {
           if (p == null || p.loggedDays == 0) {
             return Text(
-              'No daily logs yet. Missing days are never assumed symptom-free — log symptoms, pain, or mood to build your personal patterns.',
+              'No daily logs in the last 90 days. Log symptoms, pain, or mood to see your patterns.',
               style: TextStyle(
                 fontSize: 13,
                 color: colorScheme.secondary,
@@ -1049,21 +1082,16 @@ class _MyPatternsDetailsCard extends ConsumerWidget {
                   ),
                 ),
                 const SizedBox(height: 6),
-                SizedBox(
+                _TrendChart(
                   height: 88,
-                  width: double.infinity,
-                  child: CustomPaint(
-                    painter: _TrendBarsPainter(
-                      values: [for (final e in recentPains) e.pain],
-                      subLabels: [
-                        for (final e in recentPains)
-                          DateFormat('M/d').format(DateTime.parse(e.date)),
-                      ],
-                      fixedMax: 10,
-                      barColor: colorScheme.secondary,
-                      labelColor: colorScheme.secondary,
-                    ),
-                  ),
+                  values: [for (final e in recentPains) e.pain],
+                  subLabels: [
+                    for (final e in recentPains)
+                      DateFormat('M/d').format(DateTime.parse(e.date)),
+                  ],
+                  fixedMax: 10,
+                  barColor: colorScheme.secondary,
+                  labelColor: colorScheme.secondary,
                 ),
               ] else ...[
                 const SizedBox(height: 10),
@@ -1135,8 +1163,9 @@ class _MyPatternsDetailsCard extends ConsumerWidget {
                   spacing: 6,
                   runSpacing: 6,
                   children: [
-                    for (final m in (p.moodCounts.entries.toList()
-                      ..sort((a, b) => b.value.compareTo(a.value))))
+                    for (final m
+                        in (p.moodCounts.entries.toList()
+                          ..sort((a, b) => b.value.compareTo(a.value))))
                       Chip(
                         visualDensity: VisualDensity.compact,
                         label: Text(
@@ -1218,15 +1247,20 @@ class _ServerCareInsightsCard extends ConsumerWidget {
           children: [
             Row(
               children: [
-                Icon(Icons.auto_awesome_outlined,
-                    size: 16, color: scheme.primary),
+                Icon(
+                  Icons.auto_awesome_outlined,
+                  size: 16,
+                  color: scheme.primary,
+                ),
                 const SizedBox(width: 6),
-                Text(
-                  'Synced Care insights',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.bold,
-                    color: scheme.onSurface,
+                Flexible(
+                  child: Text(
+                    'Synced Care insights',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.bold,
+                      color: scheme.onSurface,
+                    ),
                   ),
                 ),
               ],
@@ -1274,36 +1308,31 @@ class _CycleBasicsTopicCard extends StatelessWidget {
     icon: Icons.loop_rounded,
     title: 'Cycle basics & phase estimates',
     subtitle: 'What a cycle is, phases, why lengths vary, and estimate limits.',
-    intro:
-        'A menstrual cycle runs from Day 1 of bleeding to the day before your next period. Typical adult cycles commonly range from 21–35 days, and natural variation from month to month is common.',
+    intro: 'A menstrual cycle runs from Day 1 of bleeding to the day before your next period. Typical adult cycles commonly range from 21–35 days, and natural variation from month to month is common.',
     sections: [
       _LearnSectionItem(
         heading: 'Menstrual phase (Day 1 onward)',
-        body:
-            'Shedding of the uterine lining when estrogen and progesterone are low. Cramps, lower back ache, and fatigue are commonly logged here.',
+        body: 'Shedding of the uterine lining when estrogen and progesterone are low. Cramps, lower back ache, and fatigue are commonly logged here.',
       ),
       _LearnSectionItem(
         heading: 'Follicular phase',
-        body:
-            'Overlaps menstruation and continues until ovulation as rising estrogen rebuilds the uterine lining.',
+        body: 'Overlaps menstruation and continues until ovulation as rising estrogen rebuilds the uterine lining.',
       ),
       _LearnSectionItem(
         heading: 'Ovulatory phase (estimate only)',
-        body:
-            'Estimated around ~14 days before your next expected period. Calendar phase dates cannot confirm ovulation or hormone activity without lab, ultrasound, or validated ovulation tracking.',
+        body: 'Estimated around ~14 days before your next expected period. Calendar phase dates cannot confirm ovulation or hormone activity without lab, ultrasound, or validated ovulation tracking.',
       ),
       _LearnSectionItem(
         heading: 'Luteal phase',
-        body:
-            'Spans from estimated ovulation until the next period; progesterone rises and then falls, which can coincide with PMS-related symptoms.',
+        body: 'Spans from estimated ovulation until the next period; progesterone rises and then falls, which can coincide with PMS-related symptoms.',
       ),
       _LearnSectionItem(
         heading: 'Why cycle lengths vary',
-        body:
-            'Sleep changes, stress, illness, travel, intense exercise, and life-stage transitions can shift ovulation timing and cycle length.',
+        body: 'Sleep changes, stress, illness, travel, intense exercise, and life-stage transitions can shift ovulation timing and cycle length.',
       ),
     ],
-    sourceNote: 'Grounded in ACOG & NHS menstrual cycle guidance. Informational only.',
+    sourceNote:
+        'Grounded in ACOG & NHS menstrual cycle guidance. Informational only.',
   );
 
   @override
@@ -1345,10 +1374,7 @@ class _SymptomCycleHeatmap extends StatelessWidget {
   final Map<String, Map<String, int>> data;
   final ColorScheme colorScheme;
 
-  const _SymptomCycleHeatmap({
-    required this.data,
-    required this.colorScheme,
-  });
+  const _SymptomCycleHeatmap({required this.data, required this.colorScheme});
 
   static const _buckets = [
     'Days 1-2',
@@ -1368,76 +1394,93 @@ class _SymptomCycleHeatmap extends StatelessWidget {
       }
     }
 
-    return Column(
-      children: [
-        Row(
-          children: [
-            const SizedBox(width: 84),
-            for (final b in _buckets)
-              Expanded(
-                child: Text(
-                  b.replaceFirst('Days ', 'D'),
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w600,
-                    color: colorScheme.secondary,
-                  ),
-                ),
-              ),
-          ],
-        ),
-        const SizedBox(height: 4),
-        for (final row in rows)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 4),
-            child: Row(
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final factor = MediaQuery.textScalerOf(context).scale(11) / 11;
+        return SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: SizedBox(
+            width: math.max(constraints.maxWidth, 280 * factor),
+            child: Column(
               children: [
-                SizedBox(
-                  width: 84,
-                  child: Text(
-                    _symptomLabel(row.key),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: colorScheme.onSurface,
-                    ),
-                  ),
-                ),
-                for (final b in _buckets)
-                  Expanded(
-                    child: Container(
-                      height: 22,
-                      margin: const EdgeInsets.symmetric(horizontal: 2),
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: (row.value[b] ?? 0) > 0
-                            ? colorScheme.primary.withValues(
-                                alpha: (0.18 +
-                                        0.65 *
-                                            ((row.value[b] ?? 0) / maxCount))
-                                    .clamp(0.18, 0.85),
-                              )
-                            : colorScheme.outline.withValues(alpha: 0.2),
-                        borderRadius: BorderRadius.circular(5),
-                      ),
-                      child: Text(
-                        (row.value[b] ?? 0) > 0 ? '${row.value[b]}' : '·',
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w600,
-                          color: (row.value[b] ?? 0) > 0
-                              ? colorScheme.onSurface
-                              : colorScheme.secondary,
+                Row(
+                  children: [
+                    SizedBox(width: 84 * factor),
+                    for (final b in _buckets)
+                      Expanded(
+                        child: Text(
+                          b.replaceFirst('Days ', 'D'),
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w600,
+                            color: colorScheme.secondary,
+                          ),
                         ),
                       ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                for (final row in rows)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Row(
+                      children: [
+                        SizedBox(
+                          width: 84 * factor,
+                          child: Text(
+                            _symptomLabel(row.key),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: colorScheme.onSurface,
+                            ),
+                          ),
+                        ),
+                        for (final b in _buckets)
+                          Expanded(
+                            child: Container(
+                              height: 22 * factor,
+                              margin: const EdgeInsets.symmetric(horizontal: 2),
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: (row.value[b] ?? 0) > 0
+                                    ? colorScheme.primary.withValues(
+                                        alpha:
+                                            (0.18 +
+                                                    0.65 *
+                                                        ((row.value[b] ?? 0) /
+                                                            maxCount))
+                                                .clamp(0.18, 0.85),
+                                      )
+                                    : colorScheme.outline.withValues(
+                                        alpha: 0.2,
+                                      ),
+                                borderRadius: BorderRadius.circular(5),
+                              ),
+                              child: Text(
+                                (row.value[b] ?? 0) > 0
+                                    ? '${row.value[b]}'
+                                    : '·',
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w600,
+                                  color: (row.value[b] ?? 0) > 0
+                                      ? colorScheme.onSurface
+                                      : colorScheme.secondary,
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
                   ),
               ],
             ),
           ),
-      ],
+        );
+      },
     );
   }
 }

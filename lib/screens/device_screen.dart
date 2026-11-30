@@ -197,7 +197,7 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const Text(
-                        'Available Devices',
+                        'Prototype discovery',
                         style: TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.w600,
@@ -207,8 +207,8 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
                       if (discovered.isEmpty)
                         Text(
                           isScanning
-                              ? 'Searching nearby for MenoMate wearables...'
-                              : 'Tap "Scan for Wearable" above while your device is powered on nearby.',
+                              ? 'Searching for nearby MenoMate prototypes…'
+                              : 'Power on your prototype nearby, then tap Scan for Wearable.',
                           style: TextStyle(
                             fontSize: 13,
                             color: colorScheme.secondary,
@@ -290,7 +290,7 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
                             ),
                           ),
                           child: Text(
-                            'Actuator controls (heater and vibration) are disabled while the wearable prototype undergoes thermal and electrical safety validation. Connection status and session tracking remain available.',
+                            'Actuator controls (heater and vibration) are disabled while the wearable prototype undergoes thermal and electrical safety validation. You can still pair the prototype and view its connection status.',
                             style: TextStyle(
                               fontSize: 13,
                               height: 1.4,

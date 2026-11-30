@@ -245,12 +245,16 @@ class _AssistantTabState extends ConsumerState<AssistantTab> {
           children: [
             const MenoMateBrandLogo(size: 32),
             const SizedBox(width: 10),
-            Text(
-              'MenoMate Care',
-              style: TextStyle(
-                color: colorScheme.onSurface,
-                fontWeight: FontWeight.bold,
-                fontSize: 20,
+            Flexible(
+              child: Text(
+                'MenoMate Care',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: colorScheme.onSurface,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 20,
+                ),
               ),
             ),
           ],
@@ -296,7 +300,9 @@ class _AssistantTabState extends ConsumerState<AssistantTab> {
             if (ref.watch(careConsentProvider).syncPending)
               const Padding(
                 padding: EdgeInsets.all(8),
-                child: Text('Saved-record sharing is paused until your privacy change syncs.'),
+                child: Text(
+                  'Saved-record sharing is paused until your privacy change syncs.',
+                ),
               ),
             // Conversation or Empty State
             Expanded(

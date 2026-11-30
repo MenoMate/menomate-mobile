@@ -458,19 +458,19 @@ class _SettingsTabState extends ConsumerState<SettingsTab> {
                         const Divider(height: 20),
                         Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 4),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          child: Wrap(
+                            spacing: 12,
+                            crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
-                              const Expanded(
-                                child: Text(
-                                  'Measurement Units',
-                                  style: TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w600,
-                                  ),
+                              const Text(
+                                'Measurement units',
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
                                 ),
                               ),
                               DropdownButton<String>(
+                                isExpanded: true,
                                 value: _selectedUnits,
                                 underline: const SizedBox.shrink(),
                                 items: const [
@@ -503,7 +503,7 @@ class _SettingsTabState extends ConsumerState<SettingsTab> {
                 const SizedBox(height: 20),
 
                 // --- 4. NOTIFICATIONS ---
-                _buildSectionHeader('NOTIFICATIONS', colorScheme),
+                _buildSectionHeader('REMINDERS', colorScheme),
                 _GroupedCard(
                   colorScheme: colorScheme,
                   child: ListTile(
@@ -719,7 +719,7 @@ class _SettingsTabState extends ConsumerState<SettingsTab> {
     if (prefs.periodReminderEnabled) {
       parts.add('Period ${prefs.periodLeadDays}d before');
     }
-    if (parts.isEmpty) return 'Off · Tap to configure reminders';
+    if (parts.isEmpty) return 'Reminders off';
     return parts.join(' · ');
   }
 
@@ -840,12 +840,15 @@ class _ThemeOptionButton extends StatelessWidget {
           children: [
             Icon(icon, size: 18, color: selected ? interaction : secondary),
             const SizedBox(width: 8),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: selected ? FontWeight.bold : FontWeight.normal,
-                color: selected ? interaction : secondary,
+            Flexible(
+              child: Text(
+                label,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: selected ? FontWeight.bold : FontWeight.normal,
+                  color: selected ? interaction : secondary,
+                ),
               ),
             ),
           ],

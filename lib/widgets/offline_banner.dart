@@ -18,7 +18,7 @@ class SyncStatusChip extends StatelessWidget {
       Cached(fetchedAt: final at) =>
         'Saved on this device · updated ${DateFormat('MMM d').format(at)}',
       PendingSync() => 'Saved locally, waiting to sync',
-      ConflictState() => 'Sync failed, retry available',
+      ConflictState() => 'Saved on this device · needs attention',
       _ => null,
     };
     if (label == null) return const SizedBox.shrink();
@@ -27,8 +27,9 @@ class SyncStatusChip extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
-        color: (warn ? colorScheme.error : colorScheme.secondary)
-            .withValues(alpha: 0.12),
+        color: (warn ? colorScheme.error : colorScheme.secondary).withValues(
+          alpha: 0.12,
+        ),
         borderRadius: BorderRadius.circular(12),
       ),
       child: Row(
@@ -40,12 +41,14 @@ class SyncStatusChip extends StatelessWidget {
             color: warn ? colorScheme.error : colorScheme.secondary,
           ),
           const SizedBox(width: 6),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              color: warn ? colorScheme.error : colorScheme.secondary,
+          Flexible(
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: warn ? colorScheme.error : colorScheme.secondary,
+              ),
             ),
           ),
         ],

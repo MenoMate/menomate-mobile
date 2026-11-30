@@ -430,8 +430,9 @@ class _LegendCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceAround,
+          Wrap(
+            spacing: 12,
+            runSpacing: 8,
             children: [
               _dot('Logged period', colorScheme, fill: colorScheme.primary),
               _dot(
@@ -486,28 +487,26 @@ class _LegendCard extends StatelessWidget {
     required Color fill,
     Color? rim,
   }) {
-    return Flexible(
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 12,
-            height: 12,
-            decoration: BoxDecoration(
-              color: fill,
-              shape: BoxShape.circle,
-              border: rim != null ? Border.all(color: rim, width: 1.5) : null,
-            ),
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 12,
+          height: 12,
+          decoration: BoxDecoration(
+            color: fill,
+            shape: BoxShape.circle,
+            border: rim != null ? Border.all(color: rim, width: 1.5) : null,
           ),
-          const SizedBox(width: 6),
-          Flexible(
-            child: Text(
-              label,
-              style: TextStyle(fontSize: 11, color: scheme.secondary),
-            ),
+        ),
+        const SizedBox(width: 6),
+        Flexible(
+          child: Text(
+            label,
+            style: TextStyle(fontSize: 11, color: scheme.secondary),
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
@@ -571,12 +570,14 @@ class _SelectedDayCard extends StatelessWidget {
             children: [
               Icon(icon, size: 14, color: statusColor),
               const SizedBox(width: 6),
-              Text(
-                status,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: statusColor,
+              Flexible(
+                child: Text(
+                  status,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: statusColor,
+                  ),
                 ),
               ),
             ],
@@ -773,12 +774,17 @@ class _MiniMonth extends StatelessWidget {
                   bg = colorScheme.primary.withValues(alpha: 0.85);
                   fg = colorScheme.onPrimary;
                   if (todayCell) {
-                    border = Border.all(color: colorScheme.onSurface, width: 1.5);
+                    border = Border.all(
+                      color: colorScheme.onSurface,
+                      width: 1.5,
+                    );
                   }
                 } else if (predicted) {
                   bg = colorScheme.tertiary.withValues(alpha: 0.25);
                   border = Border.all(
-                    color: todayCell ? colorScheme.onSurface : colorScheme.tertiary,
+                    color: todayCell
+                        ? colorScheme.onSurface
+                        : colorScheme.tertiary,
                     width: todayCell ? 1.5 : 1,
                   );
                 } else if (todayCell) {

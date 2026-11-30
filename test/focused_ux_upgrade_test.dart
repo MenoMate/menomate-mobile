@@ -247,7 +247,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.text('Available Devices'), findsOneWidget);
+        expect(find.text('Prototype discovery'), findsOneWidget);
 
         // Configured & connected -> actuators remain safely gated
         await tester.pumpWidget(
