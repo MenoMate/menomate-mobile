@@ -33,8 +33,7 @@ class _SymptomLoggerScreenState extends ConsumerState<SymptomLoggerScreen> {
   bool _isSaving = false;
   DataState<DailyLogResponse?>? _loadState;
 
-  /// Whether a saved log existed when this screen opened. A save that
-  /// creates the record resets the form; a save that edits keeps values.
+  /// Whether this date already has a saved entry.
   bool _existedAtOpen = false;
 
   /// Null = not logged (no fake selection is ever displayed).
@@ -135,13 +134,14 @@ class _SymptomLoggerScreenState extends ConsumerState<SymptomLoggerScreen> {
 
   String _prettyDate() {
     try {
-      return DateFormat('EEEE, MMMM d').format(DateTime.parse(_dateString));
+      return DateFormat.yMMMEd().format(DateTime.parse(_dateString));
     } catch (_) {
       return _dateString;
     }
   }
 
   Future<void> _saveLog() async {
+    if (_isSaving) return;
     final userId = ref.read(currentUserIdProvider);
     final offline = ref.read(isOfflineTrackingProvider);
     if (userId == null) {
@@ -205,12 +205,16 @@ class _SymptomLoggerScreenState extends ConsumerState<SymptomLoggerScreen> {
     // stays open so the pending/not-synced state remains visible offline.
     switch (result) {
       case Fresh(data: final log):
-        ref.read(notificationPrefsProvider.notifier).onDailyLogSaved(log.logDate);
+        ref
+            .read(notificationPrefsProvider.notifier)
+            .onDailyLogSaved(log.logDate);
         refreshAllAppData(ref);
         ScaffoldMessenger.of(context)
             .showSnackBar(const SnackBar(content: Text('Daily log saved')));
       case PendingSync(data: final log):
-        ref.read(notificationPrefsProvider.notifier).onDailyLogSaved(log.logDate);
+        ref
+            .read(notificationPrefsProvider.notifier)
+            .onDailyLogSaved(log.logDate);
         refreshAllAppData(ref);
         ScaffoldMessenger.of(
           context,
@@ -271,11 +275,18 @@ class _SymptomLoggerScreenState extends ConsumerState<SymptomLoggerScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (_loadState != null) SyncStatusChip(state: _loadState!),
+            if (_loadState is PendingSync &&
+                ref.watch(isOfflineTrackingProvider))
+              Text(
+                'On this device',
+                style: Theme.of(context).textTheme.bodySmall,
+              )
+            else if (_loadState != null)
+              SyncStatusChip(state: _loadState!),
             Text(
               _existedAtOpen
                   ? '${_prettyDate()} · editing saved log'
-                  : '${_prettyDate()} · how are you feeling today?',
+                  : '${_prettyDate()} · new log',
               style: TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
@@ -289,8 +300,7 @@ class _SymptomLoggerScreenState extends ConsumerState<SymptomLoggerScreen> {
               children: [
                 if (_flow != null)
                   _SummaryBadge(label: 'Flow: ${_capitalize(_flow!)}'),
-                if (_pain != null)
-                  _SummaryBadge(label: 'Pain: $_pain/10'),
+                if (_pain != null) _SummaryBadge(label: 'Pain: $_pain/10'),
                 if (_moods.isNotEmpty)
                   _SummaryBadge(label: '${_moods.length} mood(s)'),
                 if (_symptoms.isNotEmpty)
@@ -379,13 +389,14 @@ class _SymptomLoggerScreenState extends ConsumerState<SymptomLoggerScreen> {
                 _buildSeverityRow(sym, context, selectedFill),
             ],
             const SizedBox(height: 16),
-            Row(
+            Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 12,
               children: [
                 _buildFieldLabel(context, Icons.speed_outlined, 'Pain', null),
-                const Spacer(),
                 if (_pain != null)
                   Text(
-                    _pain.toString(),
+                    _pain == 0 ? '0 · No pain' : '$_pain/10',
                     style: TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.bold,
@@ -407,7 +418,12 @@ class _SymptomLoggerScreenState extends ConsumerState<SymptomLoggerScreen> {
                       visualDensity: VisualDensity.compact,
                       padding: const EdgeInsets.symmetric(horizontal: 8),
                     ),
-                    child: const Text('Clear', style: TextStyle(fontSize: 12)),
+                    child: const Text('Clear pain'),
+                  ),
+                if (_pain == null)
+                  TextButton(
+                    onPressed: () => setState(() => _pain = 0),
+                    child: const Text('Log no pain'),
                   ),
               ],
             ),
@@ -438,7 +454,7 @@ class _SymptomLoggerScreenState extends ConsumerState<SymptomLoggerScreen> {
                 fillColor: colorScheme.surface,
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(16),
-                  borderSide: BorderSide(color: Colors.grey.shade300),
+                  borderSide: BorderSide(color: colorScheme.outline),
                 ),
                 enabledBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(16),
@@ -456,10 +472,7 @@ class _SymptomLoggerScreenState extends ConsumerState<SymptomLoggerScreen> {
                     ? const SizedBox(
                         height: 20,
                         width: 20,
-                        child: CircularProgressIndicator(
-                          color: Colors.white,
-                          strokeWidth: 2,
-                        ),
+                        child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     : const Text('Save Log'),
               ),
@@ -497,12 +510,14 @@ class _SymptomLoggerScreenState extends ConsumerState<SymptomLoggerScreen> {
       children: [
         Icon(icon, size: 18, color: iconColor ?? colorScheme.secondary),
         const SizedBox(width: 6),
-        Text(
-          label,
-          style: TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w600,
-            color: colorScheme.onSurface,
+        Flexible(
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+              color: colorScheme.onSurface,
+            ),
           ),
         ),
       ],
@@ -528,30 +543,50 @@ class _SymptomLoggerScreenState extends ConsumerState<SymptomLoggerScreen> {
           Builder(
             builder: (context) {
               final selected = isSelected(value);
-              return GestureDetector(
-                onTap: () => onTap(value),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 150),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 10,
-                  ),
-                  decoration: BoxDecoration(
-                    color: selected ? selectedFill : colorScheme.surface,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(
-                      color: selected ? selectedFill : colorScheme.outline,
-                      width: selected ? 1.5 : 1,
+              final foreground =
+                  selected &&
+                      ThemeData.estimateBrightnessForColor(selectedFill) ==
+                          Brightness.dark
+                  ? Colors.white
+                  : selected
+                  ? Colors.black
+                  : colorScheme.onSurface;
+              return Semantics(
+                button: true,
+                selected: selected,
+                child: GestureDetector(
+                  onTap: () => onTap(value),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 150),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
                     ),
-                  ),
-                  child: Text(
-                    labelOf(value),
-                    style: TextStyle(
-                      color: selected ? Colors.white : colorScheme.onSurface,
-                      fontWeight: selected
-                          ? FontWeight.w600
-                          : FontWeight.normal,
-                      fontSize: 13,
+                    decoration: BoxDecoration(
+                      color: selected ? selectedFill : colorScheme.surface,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                        color: selected ? selectedFill : colorScheme.outline,
+                        width: selected ? 1.5 : 1,
+                      ),
+                    ),
+                    child: Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 6,
+                      children: [
+                        if (selected)
+                          Icon(Icons.check, size: 14, color: foreground),
+                        Text(
+                          labelOf(value),
+                          style: TextStyle(
+                            color: foreground,
+                            fontWeight: selected
+                                ? FontWeight.w600
+                                : FontWeight.normal,
+                            fontSize: 13,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
@@ -595,7 +630,7 @@ class _SymptomLoggerScreenState extends ConsumerState<SymptomLoggerScreen> {
                 : null,
           ),
           Text(
-            severity.toString(),
+            severity == 0 ? 'Unrated' : severity.toString(),
             style: TextStyle(
               fontSize: 14,
               fontWeight: FontWeight.bold,

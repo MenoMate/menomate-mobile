@@ -369,7 +369,7 @@ void main() {
       await pumpLogger(tester, db, FakeApiService());
 
       expect(find.text('Not logged'), findsOneWidget);
-      expect(find.text('Clear'), findsNothing);
+      expect(find.text('Clear pain'), findsNothing);
 
       final slider = find.byType(Slider);
       expect(slider, findsOneWidget);
@@ -395,7 +395,7 @@ void main() {
 
       // Saved pain remains active after create so Clear is already visible;
       // tapping Clear returns to unset (badge back to "Not logged").
-      await tapVisible(tester, find.text('Clear'));
+      await tapVisible(tester, find.text('Clear pain'));
       await tapSave(tester);
 
       row = await (db.select(db.localDailyLogs)).getSingle();

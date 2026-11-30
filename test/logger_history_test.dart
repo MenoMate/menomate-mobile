@@ -1,14 +1,16 @@
-import 'package:drift/drift.dart';
+import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:menomate_mobile/core/theme.dart';
 import 'package:menomate_mobile/data/app_database.dart';
 import 'package:menomate_mobile/data/sync_policy.dart';
 import 'package:menomate_mobile/models/cycle.dart';
 import 'package:menomate_mobile/models/summary.dart';
 import 'package:menomate_mobile/providers/cycle_provider.dart';
 import 'package:menomate_mobile/providers/data_providers.dart';
+import 'package:menomate_mobile/providers/offline_mode_provider.dart';
 import 'package:menomate_mobile/screens/symptom_logger_screen.dart';
 import 'package:menomate_mobile/screens/tabs/history_tab.dart';
 import 'package:menomate_mobile/services/api_service.dart';
@@ -54,7 +56,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('how are you feeling today?'), findsOneWidget);
+    expect(find.textContaining('new log'), findsOneWidget);
     await tester.enterText(
         find.byType(TextField).first, 'mild headache');
     _tallViewport(tester);
@@ -72,7 +74,7 @@ void main() {
     // header reflects edit mode for the saved date...
     expect(find.text('mild headache'), findsOneWidget);
     expect(find.textContaining('editing saved log'), findsOneWidget);
-    expect(find.textContaining('how are you feeling today?'), findsNothing);
+    expect(find.textContaining('new log'), findsNothing);
     // ...and exactly one server record exists.
     expect(api.serverLogs.length, 1);
     expect(api.serverLogs[_todayIso()]!.notes, 'mild headache');
@@ -108,7 +110,7 @@ void main() {
 
     expect(find.textContaining('editing saved log'), findsOneWidget);
     expect(find.text('bad cramps'), findsOneWidget);
-    expect(find.textContaining('how are you feeling today?'), findsNothing);
+    expect(find.textContaining('new log'), findsNothing);
   });
 
   // Offline save says where the data went and shows not-synced state.
@@ -141,6 +143,92 @@ void main() {
     expect(find.text('Saved locally, waiting to sync'), findsOneWidget);
     expect(api.serverLogs, isEmpty);
   });
+
+  for (final offline in [false, true]) {
+    testWidgets('past log clears fields and double-save converges (offline: $offline)',
+        (tester) async {
+      final db = AppDatabase.memory();
+      final api = FakeApiService()..offline = offline;
+      addTearDown(db.close);
+      final now = DateTime.now();
+      final date = toIsoDate(DateTime(now.year, now.month, now.day - 2));
+      tester.view.physicalSize = const Size(320, 720);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      Future<void> open() async {
+        await tester.pumpWidget(const SizedBox());
+        await tester.pumpWidget(ProviderScope(
+          overrides: [
+            appDatabaseProvider.overrideWithValue(db),
+            apiServiceProvider.overrideWithValue(api),
+            currentUserIdProvider.overrideWithValue(_userId),
+            isOfflineTrackingProvider.overrideWithValue(offline),
+          ],
+          child: MaterialApp(
+            theme: offline ? MenoMateTheme.starryNightTheme : MenoMateTheme.sakuraTheme,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(1.45)),
+              child: child!,
+            ),
+            home: SymptomLoggerScreen(initialDate: date),
+          ),
+        ));
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> tapText(String text) async {
+        final target = find.text(text);
+        await tester.ensureVisible(target);
+        await tester.tap(target);
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> saveTwice() async {
+        final button = find.widgetWithText(ElevatedButton, 'Save Log');
+        await tester.ensureVisible(button);
+        final save = tester.widget<ElevatedButton>(button).onPressed!;
+        save();
+        save();
+        await tester.pumpAndSettle();
+      }
+
+      await open();
+      expect(find.textContaining('new log'), findsOneWidget);
+      await tapText('Light');
+      await tapText('Watery');
+      await tapText('Log no pain');
+      await saveTwice();
+      if (offline) {
+        expect(find.text('On this device'), findsOneWidget);
+        expect(find.text('Saved locally, waiting to sync'), findsNothing);
+      }
+      final created = await db.select(db.localDailyLogs).getSingle();
+      expect(created.logDate, date);
+      expect(created.pain, 0);
+      expect(created.flow, 'light');
+      expect(created.discharge, 'watery');
+      if (!offline) expect(api.upsertLogCalls, 1);
+
+      await open();
+      expect(find.textContaining('editing saved log'), findsOneWidget);
+      expect(find.text('0 · No pain'), findsOneWidget);
+      await tapText('Light');
+      await tapText('Watery');
+      await tapText('Clear pain');
+      await saveTwice();
+      final edited = await db.select(db.localDailyLogs).getSingle();
+      expect(edited.id, created.id);
+      expect(edited.flow, isNull);
+      expect(edited.discharge, isNull);
+      expect(edited.pain, isNull);
+      if (!offline) expect(api.upsertLogCalls, 2);
+      await open();
+      expect(find.text('Not logged'), findsOneWidget);
+      expect(find.text('Clear pain'), findsNothing);
+    });
+  }
 
   // History selected-day card navigates to the logger for that date.
   testWidgets('history day offers a path to view/edit the daily log',
@@ -203,6 +291,10 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    _tallViewport(tester);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('View / edit wellness log'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('View / edit wellness log'));
     await tester.pumpAndSettle();
 
