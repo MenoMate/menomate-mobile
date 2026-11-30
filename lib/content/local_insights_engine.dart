@@ -243,8 +243,15 @@ LocalPatternSummary computeLocalPatterns({
     final prevCycle = observedCycles[observedCycles.length - 2];
     final curStart = toIsoDate(curCycle.periodStart);
     final prevStart = toIsoDate(prevCycle.periodStart);
-    final curDay = isoDayDifference(curStart, todayIsoStr) + 1;
+    final elapsedDays = isoDayDifference(curStart, todayIsoStr) + 1;
+    final previousDays = isoDayDifference(prevStart, curStart);
+    // The previous cycle has no observations beyond its next period start.
+    final curDay = elapsedDays < previousDays ? elapsedDays : previousDays;
     if (curDay >= 1) {
+      final currentStart = parseIsoDate(curStart);
+      final currentEndIso = toIsoDate(
+        DateTime(currentStart.year, currentStart.month, currentStart.day + curDay - 1),
+      );
       final prevCutoffDate = parseIsoDate(prevStart);
       final prevEndIso = toIsoDate(
         DateTime(
@@ -253,14 +260,14 @@ LocalPatternSummary computeLocalPatterns({
           prevCutoffDate.day + curDay - 1,
         ),
       );
-      final curLogs = logs
+      final curLogs = windowLogs
           .where(
             (l) =>
                 l.logDate.compareTo(curStart) >= 0 &&
-                l.logDate.compareTo(todayIsoStr) <= 0,
+                l.logDate.compareTo(currentEndIso) <= 0,
           )
           .toList();
-      final prevLogs = logs
+      final prevLogs = windowLogs
           .where(
             (l) =>
                 l.logDate.compareTo(prevStart) >= 0 &&

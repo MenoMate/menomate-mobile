@@ -7,8 +7,10 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../content/local_insights_engine.dart';
 import '../data/app_database.dart' show OfflineAdoptionCounts;
 import '../data/sync_policy.dart';
+import '../models/care.dart';
 import '../models/cycle.dart';
 import '../models/summary.dart';
+import '../services/api_service.dart';
 import 'care_consent_provider.dart';
 import 'care_session_provider.dart';
 import 'data_providers.dart';
@@ -64,6 +66,25 @@ final symptomFrequencyProvider = FutureProvider<Map<String, int>>((ref) async {
   if (userId == null) return const {};
   return ref.watch(dailyLogRepositoryProvider).symptomCounts(userId);
 });
+
+final careServerInsightsProvider =
+    FutureProvider<({List<CareInsight> items, bool serverUnavailable})>((
+      ref,
+    ) async {
+      if (ref.watch(isOfflineTrackingProvider)) {
+        return (items: const <CareInsight>[], serverUnavailable: false);
+      }
+      final userId = ref.watch(currentUserIdProvider);
+      if (userId == null) {
+        return (items: const <CareInsight>[], serverUnavailable: false);
+      }
+      try {
+        final items = await ref.watch(apiServiceProvider).fetchCareInsights();
+        return (items: items, serverUnavailable: false);
+      } catch (_) {
+        return (items: const <CareInsight>[], serverUnavailable: true);
+      }
+    });
 
 /// Offline-capable local pattern summary derived from Drift cycles & logs.
 final localPatternSummaryProvider = FutureProvider<LocalPatternSummary?>((
@@ -141,6 +162,8 @@ void refreshAllAppData(WidgetRef ref) {
   ref.invalidate(historySummaryProvider);
   ref.invalidate(cycleListProvider);
   ref.invalidate(symptomFrequencyProvider);
+  ref.invalidate(localPatternSummaryProvider);
+  ref.invalidate(careServerInsightsProvider);
   ref.invalidate(profileProvider);
   ref.invalidate(healthContextProvider);
   ref.invalidate(conditionsProvider);
@@ -166,6 +189,8 @@ void refreshProviders(Ref ref) {
   ref.invalidate(historySummaryProvider);
   ref.invalidate(cycleListProvider);
   ref.invalidate(symptomFrequencyProvider);
+  ref.invalidate(localPatternSummaryProvider);
+  ref.invalidate(careServerInsightsProvider);
   ref.invalidate(profileProvider);
   ref.invalidate(healthContextProvider);
   ref.invalidate(conditionsProvider);

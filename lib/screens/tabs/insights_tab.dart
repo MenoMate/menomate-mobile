@@ -4,32 +4,11 @@ import 'package:intl/intl.dart' show DateFormat;
 
 import '../../core/format.dart';
 import '../../data/sync_policy.dart';
-import '../../models/care.dart';
 import '../../models/daily_log.dart' show kLoggableSymptoms;
 import '../../providers/cycle_provider.dart';
-import '../../providers/data_providers.dart';
-import '../../providers/offline_mode_provider.dart';
-import '../../services/api_service.dart';
 import 'home_tab.dart' show showPhaseInfoSheet;
 
-final careServerInsightsProvider =
-    FutureProvider<({List<CareInsight> items, bool serverUnavailable})>((
-      ref,
-    ) async {
-      if (ref.watch(isOfflineTrackingProvider)) {
-        return (items: const <CareInsight>[], serverUnavailable: false);
-      }
-      final userId = ref.watch(currentUserIdProvider);
-      if (userId == null) {
-        return (items: const <CareInsight>[], serverUnavailable: false);
-      }
-      try {
-        final items = await ref.watch(apiServiceProvider).fetchCareInsights();
-        return (items: items, serverUnavailable: false);
-      } catch (_) {
-        return (items: const <CareInsight>[], serverUnavailable: true);
-      }
-    });
+export '../../providers/cycle_provider.dart' show careServerInsightsProvider;
 
 /// Insights: MenoMate-generated understanding, kept strictly separate
 /// from Health Context (information the *user* provides — conditions,
