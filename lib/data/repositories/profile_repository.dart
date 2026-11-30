@@ -62,8 +62,9 @@ class ProfileRepository {
     bool cached = false,
     String? message,
   }) {
-    if (row == null)
+    if (row == null) {
       return message == null ? const NoData() : Unavailable(message);
+    }
     final profile = _assemble(row);
     return switch (row.syncState) {
       SyncState.pending => PendingSync(profile),
@@ -78,8 +79,9 @@ class ProfileRepository {
 
   Future<DataState<Profile?>> loadProfile(String userId) async {
     final before = await _localRow(userId);
-    if (before != null && before.syncState != SyncState.synced)
+    if (before != null && before.syncState != SyncState.synced) {
       return _state(before);
+    }
     try {
       final remote = await api.fetchProfile();
       return await db.transaction(() async {
@@ -180,8 +182,9 @@ class ProfileRepository {
         final row = await _localRow(userId);
         if (row == null ||
             row.timezone == deviceTz ||
-            row.syncState == SyncState.conflict)
+            row.syncState == SyncState.conflict) {
           return row;
+        }
         await _store(
           _applyPayload(userId, _assemble(row), timezonePatch),
           SyncState.pending,

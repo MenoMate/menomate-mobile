@@ -298,8 +298,9 @@ class DailyLogRepository {
     }
     final before = await db.transaction(() => _snapshot(userId, isoDate));
     final row = before.$1;
-    if (row == null || row.syncState != SyncState.pending)
+    if (row == null || row.syncState != SyncState.pending) {
       return _state(before);
+    }
 
     final log = _assemble(row, before.$2);
     DailyLogResponse? remote;
