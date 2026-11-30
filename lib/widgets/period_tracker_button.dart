@@ -16,10 +16,14 @@ class PeriodTrackerButton extends ConsumerStatefulWidget {
   /// retrospective end-date correction (never inferred: the user picks it).
   final DateTime? ongoingStart;
 
+  /// Runs when a period start is saved, including a pending local save.
+  final VoidCallback? onStartSaved;
+
   const PeriodTrackerButton({
     super.key,
     required this.isOngoing,
     this.ongoingStart,
+    this.onStartSaved,
   });
 
   @override
@@ -89,6 +93,7 @@ class _PeriodTrackerButtonState extends ConsumerState<PeriodTrackerButton> {
             duration: const Duration(seconds: 2),
           ),
         );
+        if (result is! Unavailable) widget.onStartSaved?.call();
       }
     } catch (e) {
       debugPrint('Error updating period: $e');

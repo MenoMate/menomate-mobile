@@ -180,12 +180,15 @@ class CareAction {
   Map<String, dynamic> toJson() => {'id': id, 'label': label};
 }
 
+const careEmergencyHelpLabel = 'Emergency help information';
+
 /// Semantic routing target for a [CareAction.id]. Pure mapping so action
 /// routing is unit-testable without widgets or navigation.
 enum CareActionTarget {
   logger,
-  historyTab,
-  homeTab,
+  periodStart,
+  calendar,
+  history,
   device,
   therapy,
   emergencyInfo,
@@ -195,9 +198,9 @@ enum CareActionTarget {
 CareActionTarget resolveCareActionTarget(String id) {
   return switch (id) {
     'open_logger' => CareActionTarget.logger,
-    'log_period_start' => CareActionTarget.logger,
-    'open_calendar' => CareActionTarget.historyTab,
-    'open_history' => CareActionTarget.historyTab,
+    'log_period_start' => CareActionTarget.periodStart,
+    'open_calendar' => CareActionTarget.calendar,
+    'open_history' => CareActionTarget.history,
     'connect_wearable' => CareActionTarget.device,
     'view_therapy' => CareActionTarget.therapy,
     'seek_emergency_care' => CareActionTarget.emergencyInfo,

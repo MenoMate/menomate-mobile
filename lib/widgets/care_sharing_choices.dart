@@ -68,6 +68,9 @@ class _CareSharingChoicesState extends ConsumerState<CareSharingChoices> {
           CheckboxListTile(
             contentPadding: EdgeInsets.zero,
             title: Text(category.value),
+            subtitle: category.key == CarePrivacyCategories.memories
+                ? const Text('Can inform online pattern summaries when shared.')
+                : null,
             value: selected.contains(category.key),
             onChanged: !signedIn
                 ? null

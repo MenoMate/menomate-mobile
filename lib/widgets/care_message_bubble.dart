@@ -36,9 +36,24 @@ class CareMessageBubble extends StatelessWidget {
     final bool isUser = message['isUser'] == true;
     final rawActions = (message['actions'] as List<CareAction>?) ?? const [];
     final reportedProfile = message['therapyProfile'] as String?;
-    final actions = hardwareSafetyValidated
-        ? rawActions
-        : rawActions.where((action) => action.id != 'view_therapy').toList();
+    final actions = <CareAction>[];
+    for (final action in rawActions) {
+      if (!hardwareSafetyValidated && action.id == 'view_therapy') continue;
+      if (resolveCareActionTarget(action.id) ==
+          CareActionTarget.emergencyInfo) {
+        // Older replies may include two buttons for this same information.
+        if (!actions.any((item) => item.id == 'seek_emergency_care')) {
+          actions.add(
+            const CareAction(
+              id: 'seek_emergency_care',
+              label: careEmergencyHelpLabel,
+            ),
+          );
+        }
+      } else {
+        actions.add(action);
+      }
+    }
     final therapyProfile = hardwareSafetyValidated ? reportedProfile : null;
     final text = !isUser && !hardwareSafetyValidated && reportedProfile != null
         ? 'Wearable therapy controls are disabled during hardware validation.'
@@ -243,12 +258,14 @@ class CareMessageBubble extends StatelessWidget {
             children: [
               Icon(icon, color: color, size: 22),
               const SizedBox(width: 8),
-              Text(
-                title,
-                style: TextStyle(
-                  color: color,
-                  fontWeight: FontWeight.bold,
-                  fontSize: 13,
+              Flexible(
+                child: Text(
+                  title,
+                  style: TextStyle(
+                    color: color,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 13,
+                  ),
                 ),
               ),
             ],

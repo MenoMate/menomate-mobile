@@ -3,17 +3,19 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../data/sync_policy.dart';
 import '../../models/care.dart';
 import '../../providers/care_consent_provider.dart';
 import '../../providers/care_session_provider.dart';
+import '../../providers/cycle_provider.dart';
 import '../../providers/offline_mode_provider.dart';
 import '../../providers/wearable_config_provider.dart';
 import '../../widgets/care_message_bubble.dart';
 import '../../widgets/care_sharing_choices.dart';
 import '../../widgets/menomate_logo.dart';
+import '../../widgets/period_tracker_button.dart';
 import '../../services/api_service.dart';
 import '../../services/ble_service.dart';
-import '../home_screen.dart';
 
 class AssistantTab extends ConsumerStatefulWidget {
   const AssistantTab({super.key});
@@ -190,39 +192,89 @@ class _AssistantTabState extends ConsumerState<AssistantTab> {
     );
   }
 
-  /// Semantic action routing: the backend-chosen id decides, never the
-  /// display label. Pure [resolveCareActionTarget] mapping underneath.
+  Future<void> _confirmPeriodStart() {
+    return showDialog<void>(
+      context: context,
+      builder: (dialogContext) => Consumer(
+        builder: (context, ref, _) {
+          final cycleState = ref.watch(currentCycleProvider);
+          final cycle = cycleState.value?.dataOrNull;
+          final alreadyOngoing = cycle?.isOngoing ?? cycle?.isBleeding ?? false;
+          final loading = cycleState.isLoading && !cycleState.hasValue;
+
+          return AlertDialog(
+            title: const Text('Log period start'),
+            scrollable: true,
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (loading)
+                  const Center(child: CircularProgressIndicator())
+                else if (alreadyOngoing)
+                  const Text('A period is already marked as ongoing.')
+                else ...[
+                  const Text('Record today as the first day of your period?'),
+                  const SizedBox(height: 12),
+                  PeriodTrackerButton(
+                    isOngoing: false,
+                    onStartSaved: () {
+                      if (dialogContext.mounted &&
+                          ModalRoute.of(dialogContext)?.isCurrent == true) {
+                        Navigator.of(dialogContext).pop();
+                      }
+                    },
+                  ),
+                ],
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: Text(alreadyOngoing ? 'Close' : 'Cancel'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _showEmergencyInfo() {
+    return showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text(careEmergencyHelpLabel),
+        scrollable: true,
+        content: const Text(
+          'Please seek immediate medical attention. Contact emergency services or go to the nearest emergency medical facility right away.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// The backend selects the destination by action ID.
   void _handleActionTap(CareAction action) {
     switch (resolveCareActionTarget(action.id)) {
       case CareActionTarget.logger:
         context.push('/logger');
-      case CareActionTarget.historyTab:
-        // History is a pushed detail route, not a tab: back returns here.
+      case CareActionTarget.periodStart:
+        _confirmPeriodStart();
+      case CareActionTarget.calendar:
+        context.push('/calendar');
+      case CareActionTarget.history:
         context.push('/history');
       case CareActionTarget.device:
-        context.push('/device');
-      case CareActionTarget.homeTab:
-        // Navigate to Home tab (index 0) where the wearable telemetry card is located
-        ref.read(homeTabIndexProvider.notifier).setIndex(0);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Use the MenoMate Wearable card on Home to scan and pair your device.',
-            ),
-            duration: Duration(seconds: 2),
-          ),
-        );
-      case CareActionTarget.emergencyInfo:
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Please contact emergency services or your doctor directly.',
-            ),
-            duration: Duration(seconds: 3),
-          ),
-        );
       case CareActionTarget.therapy:
         context.push('/device');
+      case CareActionTarget.emergencyInfo:
+        _showEmergencyInfo();
       case CareActionTarget.none:
         break;
     }
@@ -287,6 +339,23 @@ class _AssistantTabState extends ConsumerState<AssistantTab> {
       body: SafeArea(
         child: Column(
           children: [
+            if (_messages.any((message) => message['tier'] == 'urgent'))
+              MaterialBanner(
+                backgroundColor: colorScheme.errorContainer,
+                content: Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    'Seek immediate medical attention.',
+                    style: TextStyle(color: colorScheme.onErrorContainer),
+                  ),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: _showEmergencyInfo,
+                    child: const Text('Help information'),
+                  ),
+                ],
+              ),
             if (!ref.watch(isOfflineTrackingProvider) &&
                 !ref.watch(careConsentProvider).consentGranted &&
                 !ref.watch(careConsentProvider).promptDismissed)
@@ -624,7 +693,7 @@ class _CarePreferencesSheetState extends State<CarePreferencesSheet> {
             ),
             const SizedBox(height: 6),
             Text(
-              'Preferences you save help Care tailor responses. You can remove any item anytime.',
+              'When you share Saved Care preferences in Care privacy, they can inform online pattern summaries. You can remove a preference anytime.',
               style: TextStyle(fontSize: 12, color: scheme.secondary),
             ),
             const SizedBox(height: 12),

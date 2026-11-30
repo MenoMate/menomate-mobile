@@ -99,6 +99,10 @@ void main() {
           'Daily logs and symptoms',
         );
         expect(off, findsOneWidget);
+        expect(
+          find.text('Can inform online pattern summaries when shared.'),
+          findsOneWidget,
+        );
         expect(tester.widget<FilledButton>(save).onPressed, isNull);
         expect(tester.widget<CheckboxListTile>(dailyLogs).value, isFalse);
         expect(
