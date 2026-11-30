@@ -57,7 +57,25 @@ class InsightsTab extends ConsumerWidget {
           child: ListView(
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
             children: [
-              _buildSectionHeader('My patterns', colorScheme),
+              Row(
+                children: [
+                  Flexible(
+                    child: _buildSectionHeader('My patterns', colorScheme),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: IconButton(
+                      icon: const Icon(Icons.info_outline, size: 18),
+                      tooltip: 'How patterns work',
+                      color: colorScheme.secondary,
+                      style: IconButton.styleFrom(
+                        padding: const EdgeInsets.all(8),
+                      ),
+                      onPressed: () => _showPatternsInfoSheet(context),
+                    ),
+                  ),
+                ],
+              ),
               const _LeadInsightCard(),
               const SizedBox(height: 12),
               const _SymptomPatternsCard(),
@@ -283,16 +301,6 @@ class _LeadInsightCard extends ConsumerWidget {
               height: 1.4,
             ),
           ),
-          if (p != null && p.loggedDays > 0) ...[
-            const SizedBox(height: 10),
-            Text(
-              '${p.loggedDays}/${p.effectiveWindowDays} active days (${(p.coverageRatio * 100).round()}%) · ${p.painAboveZeroDays} pain >0 (${p.explicitZeroPainDays} at 0 · ${p.unratedPainDays} unrated)',
-              style: TextStyle(
-                fontSize: 11,
-                color: colorScheme.secondary.withValues(alpha: 0.9),
-              ),
-            ),
-          ],
         ],
       ),
     );
@@ -587,19 +595,9 @@ class _SymptomPatternsCard extends ConsumerWidget {
                                 ),
                               ),
                             ),
-                            if (entry.count == 1)
-                              Padding(
-                                padding: const EdgeInsets.only(top: 4),
-                                child: Text(
-                                  'Logged once — needs repeated entries across cycles to form a pattern.',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    color: colorScheme.secondary,
-                                  ),
-                                ),
-                              )
-                            else if (sevText.isNotEmpty ||
-                                windowText.isNotEmpty) ...[
+                            if (entry.count > 1 &&
+                                (sevText.isNotEmpty ||
+                                    windowText.isNotEmpty)) ...[
                               const SizedBox(height: 4),
                               Text(
                                 'Logged ${entry.count}x$sevText$windowText',
@@ -613,6 +611,16 @@ class _SymptomPatternsCard extends ConsumerWidget {
                         ),
                       );
                     },
+                  ),
+                ],
+                if (entries.any((e) => e.count == 1)) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    'A single entry needs repeated entries across cycles to form a pattern.',
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: colorScheme.secondary,
+                    ),
                   ),
                 ],
                 if (pattern != null) ...[
@@ -1044,12 +1052,78 @@ class _PatternDetailsCard extends ConsumerWidget {
             ),
           ),
           subtitle: Text(
-            (cycleSeries.isNotEmpty || recentPains.length >= 2 || hasHeatmap)
-                ? 'Cycle lengths, pain trend, heatmap & mood'
+            (hasLogs || cycleSeries.isNotEmpty || hasHeatmap)
+                ? 'Coverage, pain breakdown, charts & heatmap'
                 : 'Evidence and charts unlock as more entries are logged',
             style: TextStyle(fontSize: 12, color: colorScheme.secondary),
           ),
           children: [
+            if (p != null && p.loggedDays > 0) ...[
+              Row(
+                children: [
+                  Expanded(
+                    child: Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: colorScheme.primary.withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '${(p.coverageRatio * 100).round()}%',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold,
+                              color: colorScheme.onSurface,
+                            ),
+                          ),
+                          Text(
+                            '${p.loggedDays}/${p.effectiveWindowDays} active days',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: colorScheme.secondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: colorScheme.tertiary.withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '${p.painAboveZeroDays}',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold,
+                              color: colorScheme.onSurface,
+                            ),
+                          ),
+                          Text(
+                            'Pain >0 (${p.explicitZeroPainDays} at 0 · ${p.unratedPainDays} unrated)',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: colorScheme.secondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+            ],
             if (cycleSeries.isNotEmpty) ...[
               Align(
                 alignment: Alignment.centerLeft,
@@ -1296,7 +1370,7 @@ class _ServerCareInsightsCard extends ConsumerWidget {
                 const SizedBox(width: 6),
                 Flexible(
                   child: Text(
-                    'Synced Care insights',
+                    'Patterns from synced records',
                     style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.bold,
@@ -1305,6 +1379,11 @@ class _ServerCareInsightsCard extends ConsumerWidget {
                   ),
                 ),
               ],
+            ),
+            const SizedBox(height: 2),
+            Text(
+              'Calculated from your synced account records.',
+              style: TextStyle(fontSize: 11, color: scheme.secondary),
             ),
             const SizedBox(height: 10),
             for (final item in insights) ...[
@@ -1524,4 +1603,47 @@ class _SymptomCycleHeatmap extends StatelessWidget {
       },
     );
   }
+}
+
+Future<void> _showPatternsInfoSheet(BuildContext context) {
+  final scheme = Theme.of(context).colorScheme;
+  return showModalBottomSheet<void>(
+    context: context,
+    builder: (context) => SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'How patterns work',
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.bold,
+                color: scheme.onSurface,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              'On-device patterns summarize up to 90 days from your earliest recorded entry. Active-day coverage counts only days you logged; missing days are never assumed symptom-free, and unrated pain is kept separate from 0 (no pain).',
+              style: TextStyle(
+                fontSize: 14,
+                color: scheme.secondary,
+                height: 1.45,
+              ),
+            ),
+            const SizedBox(height: 20),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton(
+                onPressed: () => Navigator.of(context).pop(),
+                child: const Text('Got it'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 }

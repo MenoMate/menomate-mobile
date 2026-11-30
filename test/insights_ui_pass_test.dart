@@ -286,10 +286,18 @@ void main() {
           findsOneWidget,
         );
         expect(find.text('Pain over the full previous cycle'), findsOneWidget);
+        expect(find.text('Patterns from synced records'), findsOneWidget);
+        expect(
+          find.text('Calculated from your synced account records.'),
+          findsOneWidget,
+        );
         expect(
           find.textContaining('Oct 30–Nov 27 vs Nov 28–30'),
           findsOneWidget,
         );
+        // Active-day coverage and pain breakdown live inside details, not lead card
+        expect(find.textContaining('active days'), findsNothing);
+        expect(find.textContaining('unrated'), findsNothing);
 
         await tester.tap(find.text('Charts & pattern details'));
         await tester.pumpAndSettle();
@@ -297,6 +305,47 @@ void main() {
           find.text('Latest 2 observed cycle lengths (days, start to start)'),
           findsOneWidget,
         );
+        expect(find.textContaining('active days'), findsOneWidget);
+        expect(find.textContaining('unrated'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'explains single-entry pattern limit once across multiple symptoms and opens info sheet',
+      (tester) async {
+        final now = DateTime(2026, 11, 30);
+        await tester.pumpWidget(
+          buildInsights(
+            today: now,
+            cycles: const [],
+            logs: [
+              DailyLogResponse(
+                id: 1,
+                userId: 'u1',
+                logDate: '2026-11-29',
+                symptoms: [
+                  SymptomItem(symptomType: 'cramps', severity: 3),
+                  SymptomItem(symptomType: 'headache', severity: 2),
+                ],
+              ),
+            ],
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('1 day (single entry)'), findsNWidgets(2));
+        expect(
+          find.text(
+            'A single entry needs repeated entries across cycles to form a pattern.',
+          ),
+          findsOneWidget,
+        );
+
+        await tester.tap(find.byTooltip('How patterns work'));
+        await tester.pumpAndSettle();
+        expect(find.text('How patterns work'), findsOneWidget);
+        await tester.tap(find.text('Got it'));
+        await tester.pumpAndSettle();
       },
     );
   });
