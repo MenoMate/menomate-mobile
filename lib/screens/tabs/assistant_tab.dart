@@ -436,20 +436,6 @@ class _AssistantTabState extends ConsumerState<AssistantTab> {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Container(
-              width: 64,
-              height: 64,
-              decoration: BoxDecoration(
-                color: colorScheme.primary.withValues(alpha: 0.15),
-                shape: BoxShape.circle,
-              ),
-              child: Icon(
-                Icons.auto_awesome,
-                color: colorScheme.primary,
-                size: 32,
-              ),
-            ),
-            const SizedBox(height: 16),
             Text(
               'How can I help today?',
               style: TextStyle(

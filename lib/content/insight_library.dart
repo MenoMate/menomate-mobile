@@ -1,37 +1,4 @@
-/// Deterministic, evidence-informed Daily Insight content library.
-///
-/// This is the guaranteed base layer for Daily Insight: a small set of
-/// excellent, reusable insight/action pairs selected purely from the
-/// current cycle context (phase + menstrual day). No network, no AI, no
-/// inference — selection is a pure function, so content is always
-/// evidence-bounded and fully testable.
-///
-/// An optional AI enrichment layer may later plug in *around* this library
-/// (select-then-enhance) without changing the UI or replacing these pairs.
-/// It is not implemented here.
-///
-/// Content rules enforced by tests in test/insight_library_test.dart:
-/// - 1 insight + 1 complementary action per context (never duplicates).
-/// - Short enough to read in seconds: every body is a single concise
-///   line or two (140 characters max), never a paragraph wall.
-/// - No ring facts (day numbers, phase names, dates, confidence, stats).
-/// - No inappropriate certainty ("will", "always", guarantees), no
-///   diagnosis language, no prescriptions/dosages, no hormone-mechanism
-///   claims, no medication or supplement recommendations.
-/// - Nutrition appears only as an option among other suggestions, framed
-///   conservatively: foods may be named as nutrient sources, never as
-///   treatments ("X reduces cramps" is banned); no chocolate-as-treatment,
-///   no supplement or dosage talk. Food-based magnesium (nuts, seeds,
-///   legumes, whole grains, leafy greens) is the only mineral mention.
-/// - Every substantive medical claim carries real source metadata; only a
-///   few pieces show a tiny visible attribution where it adds credibility.
-///   Simple general nutrition needs no visible source.
-library;
-
-/// One slide of content: a short body plus optional source metadata.
-///
-/// [showAttribution] gates the tiny visible label ([attributionLabel]);
-/// metadata is always present on substantive claims regardless of display.
+/// Offline Daily Insight content and daily rotation.
 class InsightPiece {
   final String body;
   final String? sourceName;
@@ -90,110 +57,288 @@ enum InsightContext {
   noData,
 }
 
-/// All served pairs, keyed by context. Seven pairs by design: excellent
-/// and reusable beats dozens of generic tips.
-const Map<InsightContext, InsightPair> insightPairs = {
-  InsightContext.menstrualEarly: InsightPair(
-    insight: InsightPiece(
-      body:
-          'Cramps often peak in the first day or two, then ease.',
-      sourceName: 'ACOG',
-      sourceType: 'guideline',
-      sourceId: 'ACOG-FAQ-dysmenorrhea',
-      showAttribution: true,
-      attributionLabel: 'ACOG',
-    ),
-    action: InsightPiece(
-      body:
-          'Warmth on the lower belly — a bath, bottle, or patch — may ease cramps.',
-      sourceName: 'Yuan et al. 2026 systematic review',
-      sourceType: 'systematic-review',
-      sourceId: 'DOI 10.3389/fmed.2025.1730505',
-      showAttribution: true,
-      attributionLabel: 'Systematic review',
-    ),
+const _periodPain = 'https://www.nhs.uk/symptoms/period-pain/';
+const _phases =
+    'https://www.msdmanuals.com/home/women-s-health-issues/biology-of-the-female-reproductive-system/menstrual-cycle';
+const _pms = 'https://www.nhs.uk/conditions/pre-menstrual-syndrome/';
+
+const _heat = InsightPair(
+  insight: InsightPiece(
+    body: 'Gentle warmth may ease period cramps.',
+    sourceName: 'NHS · Period pain',
+    sourceId: _periodPain,
   ),
-  InsightContext.menstrualLate: InsightPair(
-    insight: InsightPiece(
-      body:
-          'Discomfort often fades as bleeding winds down, though timing varies.',
-      sourceName: 'ACOG',
-      sourceType: 'guideline',
-      sourceId: 'ACOG-FAQ-dysmenorrhea',
-    ),
-    action: InsightPiece(
-      body:
-          'A short easy walk or gentle stretching can help you feel more comfortable.',
-      sourceName: 'Cochrane review',
-      sourceType: 'systematic-review',
-      sourceId: 'Cochrane CD004142 (2019)',
-    ),
+  action: InsightPiece(
+    body: 'Try a warm bath or wrap a hot water bottle in a towel.',
   ),
-  InsightContext.menstrualUnknown: InsightPair(
-    insight: InsightPiece(
-      body: 'Period pain often peaks around the start of bleeding.',
-      sourceName: 'ACOG',
-      sourceType: 'guideline',
-      sourceId: 'ACOG-FAQ-dysmenorrhea',
-    ),
-    action: InsightPiece(
-      body:
-          'Keep meals regular today, adding fruit, vegetables, or whole grains when you can.',
-    ),
+);
+
+const _move = InsightPair(
+  insight: InsightPiece(
+    body: 'Gentle movement may ease period pain.',
+    sourceName: 'NHS · Period pain',
+    sourceId: _periodPain,
   ),
-  InsightContext.follicular: InsightPair(
-    insight: InsightPiece(
-      body:
-          'This is a good window to restart routines that paused for a few days.',
-    ),
-    action: InsightPiece(
-      body:
-          'Two or three easy sessions this week — walking, stretching, or yoga — is a steady start.',
-      sourceName: 'Cochrane review',
-      sourceType: 'systematic-review',
-      sourceId: 'Cochrane CD004142 (2019)',
-      showAttribution: true,
-      attributionLabel: 'Cochrane review',
-    ),
+  action: InsightPiece(body: 'Try an easy walk if it feels comfortable.'),
+);
+
+const _massage = InsightPair(
+  insight: InsightPiece(
+    body: 'A gentle massage may ease period pain.',
+    sourceName: 'NHS · Period pain',
+    sourceId: _periodPain,
   ),
-  InsightContext.ovulation: InsightPair(
-    insight: InsightPiece(
-      body:
-          'Energy levels and natural fluid cues often shift around mid-cycle.',
-      sourceName: 'ACOG',
-      sourceType: 'clinical-guidance',
-      sourceId: 'ACOG-FAQ-ovulation',
-    ),
-    action: InsightPiece(
-      body:
-          'Noticing gentle shifts in your body helps you learn your natural rhythm.',
-    ),
+  action: InsightPiece(
+    body: 'Try rubbing your lower belly or back if it feels comfortable.',
   ),
-  InsightContext.luteal: InsightPair(
-    insight: InsightPiece(
-      body:
-          'Good sleep makes discomfort easier to cope with, before and during bleeding.',
-      sourceName: 'ACOG',
-      sourceType: 'guideline',
-      sourceId: 'ACOG-FAQ-dysmenorrhea',
-    ),
-    action: InsightPiece(
-      body:
-          'Include a magnesium-rich food today — nuts, seeds, beans, or leafy greens.',
-      sourceName: 'USDA FoodData Central',
-      sourceType: 'nutrition-database',
-      sourceId: 'USDA-FDC',
-    ),
+);
+
+const _care = InsightPair(
+  insight: InsightPiece(
+    body: 'Consider a medical appointment if period pain disrupts your usual activities.',
+    sourceName: 'NHS · Period pain',
+    sourceId: _periodPain,
   ),
-  InsightContext.noData: InsightPair(
-    insight: InsightPiece(
-      body: 'MenoMate becomes more personal as it learns your cycles.',
-    ),
-    action: InsightPiece(
-      body: 'Log a period or today’s wellness notes to start your history.',
-    ),
+  action: InsightPiece(
+    body: 'Mention when it started and which activities you had to skip.',
   ),
+);
+
+const _dayOne = InsightPair(
+  insight: InsightPiece(
+    body: 'The first day of your period counts as day one of a new cycle.',
+    sourceName: 'Office on Women’s Health · Your menstrual cycle',
+    sourceId: 'https://womenshealth.gov/menstrual-cycle/your-menstrual-cycle',
+  ),
+  action: InsightPiece(body: 'Record the date your period started.'),
+);
+
+const _shedding = InsightPair(
+  insight: InsightPiece(
+    body: 'During a period, the uterus sheds part of its lining.',
+    sourceName: 'MSD Manual · Menstrual cycle',
+    sourceId: _phases,
+  ),
+  action: InsightPiece(body: ''),
+);
+
+const _before = InsightPair(
+  insight: InsightPiece(
+    body: 'Egg release can happen earlier or later because the lead-up to it varies in length.',
+    sourceName: 'MSD Manual · Menstrual cycle',
+    sourceId: _phases,
+  ),
+  action: InsightPiece(body: ''),
+);
+
+const _fluid = InsightPair(
+  insight: InsightPiece(
+    body: 'Cervical fluid can become clearer and more slippery before egg release.',
+    sourceName: 'Office on Women’s Health · Your menstrual cycle',
+    sourceId: 'https://womenshealth.gov/menstrual-cycle/your-menstrual-cycle',
+  ),
+  action: InsightPiece(
+    body: 'If you notice a change, you can record it in your daily log.',
+  ),
+);
+
+const _after = InsightPair(
+  insight: InsightPiece(
+    body: 'The luteal phase starts after egg release and usually ends just before the next period.',
+    sourceName: 'MSD Manual · Menstrual cycle',
+    sourceId: _phases,
+  ),
+  action: InsightPiece(
+    body: 'If a symptom comes up, note when it started and how it felt.',
+  ),
+);
+
+const _bloating = InsightPair(
+  insight: InsightPiece(
+    body: 'Bloating can occur before a period.',
+    sourceName: 'NHS · PMS',
+    sourceId: _pms,
+  ),
+  action: InsightPiece(body: 'If you prefer, try smaller meals more often.'),
+);
+
+const _headache = InsightPair(
+  insight: InsightPiece(
+    body: 'Headaches can occur before a period.',
+    sourceName: 'NHS · PMS',
+    sourceId: _pms,
+  ),
+  action: InsightPiece(
+    body: 'Note when they start and whether they recur in later cycles.',
+  ),
+);
+
+const _mood = InsightPair(
+  insight: InsightPiece(
+    body: 'Mood changes can occur before a period.',
+    sourceName: 'NHS · PMS',
+    sourceId: _pms,
+  ),
+  action: InsightPiece(
+    body: 'If they disrupt daily life, consider talking with a healthcare professional.',
+  ),
+);
+
+const _iron = InsightPair(
+  insight: InsightPiece(
+    body: 'Iron helps make hemoglobin, which carries oxygen in your blood.',
+    sourceName: 'NIH ODS · Iron',
+    sourceId: 'https://ods.od.nih.gov/factsheets/Iron-Consumer/',
+  ),
+  action: InsightPiece(
+    body: 'Food sources include lentils, spinach and iron-fortified cereal.',
+  ),
+);
+
+const _b12 = InsightPair(
+  insight: InsightPiece(
+    body: 'Your blood and nerve cells need vitamin B12.',
+    sourceName: 'NIH ODS · Vitamin B12',
+    sourceId: 'https://ods.od.nih.gov/factsheets/VitaminB12-Consumer/',
+  ),
+  action: InsightPiece(
+    body: 'Food sources include eggs, milk and cereal fortified with B12.',
+  ),
+);
+
+const _vitaminD = InsightPair(
+  insight: InsightPiece(
+    body: 'Vitamin D helps your body absorb calcium for strong bones.',
+    sourceName: 'NIH ODS · Vitamin D',
+    sourceId: 'https://ods.od.nih.gov/factsheets/VitaminD-Consumer/',
+  ),
+  action: InsightPiece(
+    body: 'Food sources include mackerel, egg yolks and milk fortified with vitamin D.',
+  ),
+);
+
+const _magnesium = InsightPair(
+  insight: InsightPiece(
+    body: 'Magnesium helps muscles and nerves work properly.',
+    sourceName: 'NIH ODS · Magnesium',
+    sourceId: 'https://ods.od.nih.gov/factsheets/Magnesium-HealthProfessional/',
+  ),
+  action: InsightPiece(
+    body: 'Food sources include spinach, almonds and yogurt.',
+  ),
+);
+
+const _foodTip = InsightPair(
+  insight: InsightPiece(
+    body: 'Fiber and fluids help make stools easier to pass.',
+    sourceName: 'NIDDK · Fiber and fluids',
+    sourceId: 'https://www.niddk.nih.gov/health-information/digestive-diseases/constipation/eating-diet-nutrition',
+  ),
+  action: InsightPiece(
+    body: 'Try oatmeal, lentils or a pear, and have water with your next meal.',
+  ),
+);
+
+const _checkIn = InsightPair(
+  insight: InsightPiece(
+    body: 'A short check-in can give you something concrete to look back on.',
+  ),
+  action: InsightPiece(
+    body: 'Write one line about when a symptom happened and how it affected your day.',
+  ),
+);
+
+const insightPairs = <InsightContext, InsightPair>{
+  InsightContext.menstrualEarly: _heat,
+  InsightContext.menstrualLate: _move,
+  InsightContext.menstrualUnknown: _foodTip,
+  InsightContext.follicular: _before,
+  InsightContext.ovulation: _fluid,
+  InsightContext.luteal: _after,
+  InsightContext.noData: _checkIn,
 };
+
+const _periodPool = [
+  _heat,
+  _move,
+  _foodTip,
+  _massage,
+  _dayOne,
+  _care,
+  _shedding,
+  _iron,
+  _checkIn,
+];
+const dailyInsightPools = <InsightContext, List<InsightPair>>{
+  InsightContext.menstrualEarly: _periodPool,
+  InsightContext.menstrualLate: _periodPool,
+  InsightContext.menstrualUnknown: _periodPool,
+  InsightContext.follicular: [
+    _before,
+    _dayOne,
+    _checkIn,
+    _shedding,
+    _b12,
+    _magnesium,
+    _iron,
+  ],
+  InsightContext.ovulation: [
+    _fluid,
+    _checkIn,
+    _before,
+    _dayOne,
+    _vitaminD,
+    _b12,
+    _magnesium,
+  ],
+  InsightContext.luteal: [
+    _after,
+    _checkIn,
+    _foodTip,
+    _bloating,
+    _headache,
+    _mood,
+    _magnesium,
+    _vitaminD,
+  ],
+  InsightContext.noData: [
+    _checkIn,
+    _foodTip,
+    _iron,
+    _b12,
+    _vitaminD,
+    _magnesium,
+  ],
+};
+
+/// Advances only the pool shown on a new local date. Keeps the daily choice
+/// even if the cycle estimate changes during that day.
+Map<String, dynamic> advanceDailyInsight(
+  Map<String, dynamic> stored,
+  String date,
+  InsightContext context,
+) {
+  if (stored['date'] == date) return stored;
+  final pool = switch (context) {
+    InsightContext.menstrualLate ||
+    InsightContext.menstrualUnknown => InsightContext.menstrualEarly,
+    _ => context,
+  };
+  final cursors = Map<String, dynamic>.from(stored['cursors'] as Map? ?? {});
+  final position = (cursors[pool.name] as int? ?? -1) + 1;
+  cursors[pool.name] = position % dailyInsightPools[pool]!.length;
+  return {
+    'date': date,
+    'pool': pool.name,
+    'index': cursors[pool.name],
+    'cursors': cursors,
+  };
+}
+
+InsightPair dailyPair(Map<String, dynamic> choice) {
+  final pool = InsightContext.values.byName(choice['pool'] as String);
+  return dailyInsightPools[pool]![choice['index'] as int];
+}
 
 /// Deterministic context selection from already-available cycle facts.
 ///

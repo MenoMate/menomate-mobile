@@ -555,7 +555,7 @@ class _HistoryTabState extends ConsumerState<HistoryTab> {
               // Prediction line carries the prediction violet, matching the
               // predicted-span legend dot and cells — never menstrual rose.
               Icon(
-                Icons.auto_awesome_outlined,
+                Icons.event_outlined,
                 size: 16,
                 color: colorScheme.tertiary,
               ),
@@ -670,7 +670,7 @@ class _HistoryTabState extends ConsumerState<HistoryTab> {
     } else if (isPredicted) {
       statusText = 'Predicted span';
       statusColor = colorScheme.tertiary;
-      statusIcon = Icons.auto_awesome_outlined;
+      statusIcon = Icons.event_outlined;
     }
 
     // Cycle context uses served today-values, and only when the selected

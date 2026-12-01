@@ -152,7 +152,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Predicted span'), findsNWidgets(2));
-      expect(find.byIcon(Icons.auto_awesome_outlined), findsWidgets);
+      expect(find.byIcon(Icons.event_outlined), findsWidgets);
       expect(find.textContaining(RegExp(r'^Day \d+ ·')), findsNothing);
     });
   });
@@ -165,7 +165,7 @@ void main() {
       expect(find.text('Logged period'), findsOneWidget);
       expect(find.text('Predicted span'), findsOneWidget);
       expect(find.text('Today'), findsOneWidget);
-      final icon = tester.widget<Icon>(find.byIcon(Icons.auto_awesome_outlined).first);
+      final icon = tester.widget<Icon>(find.byIcon(Icons.event_outlined).first);
       expect(icon.color, MenoMateTheme.sakuraTheme.colorScheme.tertiary);
     });
   });

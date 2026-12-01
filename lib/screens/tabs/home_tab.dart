@@ -24,11 +24,18 @@ String _greetingForHour(int hour) {
   return 'Good evening';
 }
 
-class HomeTab extends ConsumerWidget {
+class HomeTab extends ConsumerStatefulWidget {
   const HomeTab({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<HomeTab> createState() => _HomeTabState();
+}
+
+class _HomeTabState extends ConsumerState<HomeTab> {
+  int _insightRefresh = 0;
+
+  @override
+  Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final profileAsync = ref.watch(profileProvider);
@@ -104,7 +111,10 @@ class HomeTab extends ConsumerWidget {
         ),
       ),
       body: RefreshIndicator(
-        onRefresh: () => refreshAndAwaitAppData(ref),
+        onRefresh: () {
+          setState(() => _insightRefresh++);
+          return refreshAndAwaitAppData(ref);
+        },
         child: SingleChildScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
@@ -317,7 +327,7 @@ class HomeTab extends ConsumerWidget {
                                   Padding(
                                     padding: const EdgeInsets.only(top: 2),
                                     child: Icon(
-                                      Icons.auto_awesome_outlined,
+                                      Icons.event_outlined,
                                       size: 15,
                                       color: colorScheme.tertiary,
                                     ),
@@ -531,7 +541,7 @@ class HomeTab extends ConsumerWidget {
                 ),
               ),
               const SizedBox(height: 12),
-              const DailyInsightCard(),
+              DailyInsightCard(key: ValueKey(_insightRefresh)),
 
               const SizedBox(height: 24),
 

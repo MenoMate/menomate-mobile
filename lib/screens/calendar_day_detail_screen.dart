@@ -72,7 +72,7 @@ class CalendarDayDetailScreen extends ConsumerWidget {
     } else if (isPredicted) {
       status = 'Predicted span';
       statusColor = colorScheme.tertiary;
-      statusIcon = Icons.auto_awesome_outlined;
+      statusIcon = Icons.event_outlined;
     }
 
     String? cycleContext;
@@ -298,7 +298,7 @@ class _LogCard extends StatelessWidget {
           if (flow != null) _row(Icons.water_drop_outlined, 'Flow', flow!),
           if (pain != null) _row(Icons.speed_outlined, 'Pain', '$pain / 10'),
           if (moods.isNotEmpty)
-            _row(Icons.mood_outlined, 'Mood', moods.join(', ')),
+            _row(Icons.sentiment_satisfied_outlined, 'Mood', moods.join(', ')),
           if (discharge != null)
             _row(Icons.opacity_outlined, 'Discharge', discharge!),
           if (symptoms.isNotEmpty)

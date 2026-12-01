@@ -459,7 +459,7 @@ class _LegendCard extends StatelessWidget {
           Row(
             children: [
               Icon(
-                Icons.auto_awesome_outlined,
+                Icons.event_outlined,
                 size: 16,
                 color: colorScheme.tertiary,
               ),
@@ -548,7 +548,7 @@ class _SelectedDayCard extends StatelessWidget {
     } else if (predicted) {
       status = 'Predicted span';
       statusColor = colorScheme.tertiary;
-      icon = Icons.auto_awesome_outlined;
+      icon = Icons.event_outlined;
     }
 
     return Container(
@@ -588,7 +588,7 @@ class _SelectedDayCard extends StatelessWidget {
             child: OutlinedButton.icon(
               onPressed: () =>
                   context.push('/calendar/day?date=${toIsoDate(day)}'),
-              icon: const Icon(Icons.open_in_new_rounded, size: 16),
+              icon: const Icon(Icons.chevron_right_rounded, size: 16),
               label: const Text('Open day detail'),
             ),
           ),

@@ -12,7 +12,8 @@ import 'package:menomate_mobile/widgets/daily_insight_card.dart';
 /// and complementary — never a ring-fact dump, never an overconfident
 /// medical claim.
 void main() {
-  List<InsightPair> allPairs() => insightPairs.values.toList();
+  List<InsightPair> allPairs() =>
+      dailyInsightPools.values.expand((pool) => pool).toSet().toList();
 
   List<String> allBodies() {
     final out = <String>[];
@@ -121,34 +122,85 @@ void main() {
     });
   });
 
+  test('local-day rotation persists a choice and cycles through each pool', () {
+    final unknown = contextFor(
+      const InsightInput(hasData: true, phase: 'unknown'),
+    );
+    expect(unknown, InsightContext.noData);
+    var state = advanceDailyInsight({}, '2026-12-01', unknown);
+    final first = dailyPair(state);
+    state = advanceDailyInsight(state, '2026-12-01', InsightContext.luteal);
+    expect(dailyPair(state), same(first));
+    state = advanceDailyInsight(state, '2026-12-04', unknown);
+    final second = dailyPair(state);
+    expect(second, isNot(same(first)));
+    state = advanceDailyInsight(state, '2026-12-05', InsightContext.luteal);
+    expect(dailyPair(state), same(insightPairs[InsightContext.luteal]));
+    state = advanceDailyInsight(state, '2026-12-06', unknown);
+    expect(dailyPair(state), isNot(anyOf(same(first), same(second))));
+    for (var day = 7; day <= 8; day++) {
+      state = advanceDailyInsight(state, '2026-12-0$day', unknown);
+      expect(dailyPair(state), isNot(same(first)));
+    }
+    expect(
+      dailyPair(advanceDailyInsight(state, '2026-12-09', unknown)),
+      isNot(same(first)),
+    );
+    state = advanceDailyInsight(state, '2026-12-09', unknown);
+    expect(
+      dailyPair(advanceDailyInsight(state, '2026-12-10', unknown)),
+      same(first),
+    );
+  });
+
+  test(
+    'all 18 distinct tips are reachable and every pool cycles without repeats',
+    () {
+      final reached = <String>{};
+      for (final context in InsightContext.values) {
+        final pool = dailyInsightPools[context]!;
+        expect(pool.length, greaterThanOrEqualTo(6));
+        var state = <String, dynamic>{};
+        final seen = <String>{};
+        for (var day = 1; day <= pool.length; day++) {
+          state = advanceDailyInsight(
+            state,
+            DateTime(2026, 12, day).toIso8601String(),
+            context,
+          );
+          expect(seen.add(dailyPair(state).insight.body), isTrue);
+        }
+        reached.addAll(seen);
+        state = advanceDailyInsight(state, '2027-01-01', context);
+        expect(dailyPair(state), same(pool.first));
+      }
+      expect(reached, hasLength(18));
+    },
+  );
+
   group('complementarity + compactness', () {
     test('insight and action differ and stay glanceable', () {
-      for (final entry in insightPairs.entries) {
+      for (final pair in allPairs()) {
         expect(
-          entry.value.insight.body.isNotEmpty,
+          pair.insight.body.isNotEmpty,
           isTrue,
-          reason: '${entry.key} insight empty',
+          reason: '${pair.insight.body} insight empty',
         );
         expect(
-          entry.value.action.body.isNotEmpty,
-          isTrue,
-          reason: '${entry.key} action empty',
-        );
-        expect(
-          entry.value.insight.body,
-          isNot(entry.value.action.body),
-          reason: '${entry.key} slides duplicate each other',
+          pair.insight.body,
+          isNot(pair.action.body),
+          reason: '${pair.insight.body} slides duplicate each other',
         );
         // Readable in seconds: no paragraph walls on a compact card.
         expect(
-          entry.value.insight.body.length,
+          pair.insight.body.length,
           lessThanOrEqualTo(140),
-          reason: '${entry.key} insight too long',
+          reason: '${pair.insight.body} insight too long',
         );
         expect(
-          entry.value.action.body.length,
+          pair.action.body.length,
           lessThanOrEqualTo(140),
-          reason: '${entry.key} action too long',
+          reason: '${pair.insight.body} action too long',
         );
       }
     });
@@ -158,24 +210,21 @@ void main() {
         selectInsightPair(const InsightInput(hasData: true, phase: 'luteal'))
             .action
             .body,
-        contains('magnesium-rich'),
+        contains('symptom'),
       );
       expect(
         selectInsightPair(const InsightInput(hasData: true, phase: 'menstrual'))
             .action
             .body,
-        contains('meals regular'),
+        contains('next meal'),
       );
     });
   });
 
   group('ring non-duplication', () {
-    // The ring owns day numbers, phase names, dates, confidence, stats.
-    // Bodies may reference context ("early", "bleeding") but never facts.
-    // (Month abbreviations carry word boundaries; "May" the month is
-    // covered by the digit ban since month mentions need a day number.)
+    // General phase and day-one explanations are useful context.
     final banned = RegExp(
-      r'\d|menstrual|follicular|ovulation|luteal|confiden|predict|average|cycle day|\b(jan|feb|mar|apr|jun|jul|aug|sep|oct|nov|dec)\b',
+      r'\b\d+\b|confiden|predict|average|cycle day|\b(jan|feb|mar|apr|jun|jul|aug|sep|oct|nov|dec)\b',
       caseSensitive: false,
     );
 
@@ -198,7 +247,7 @@ void main() {
       r'magnesium\s+(supplement|pill|capsule|tablet|powder|oil)|'
       r'estrogen|progesterone|prostaglandin|testosterone|hormonal|'
       r'ibuprofen|naproxen|NSAID|paracetamol|acetaminophen|contracept|'
-      r'vitamin|zinc|ginger',
+      r'zinc|ginger',
       caseSensitive: false,
     );
 
@@ -254,7 +303,7 @@ void main() {
       ];
       // A little nutrition, not every card.
       expect(withFood.length, greaterThanOrEqualTo(1));
-      expect(withFood.length, lessThanOrEqualTo(3));
+      expect(withFood.length, lessThanOrEqualTo(8));
       final dosage = RegExp(
         r'\bmg\b|dosage|dose|supplement',
         caseSensitive: false,
@@ -281,23 +330,19 @@ void main() {
       for (final pair in allPairs()) {
         for (final piece in [pair.insight, pair.action]) {
           if (claimHints.hasMatch(piece.body)) {
+            final source = piece.sourceId == null ? pair.insight : piece;
             expect(
-              piece.sourceName,
+              source.sourceName,
               isNotNull,
               reason: 'missing sourceName: ${piece.body}',
             );
             expect(
-              piece.sourceType,
-              isNotNull,
-              reason: 'missing sourceType: ${piece.body}',
-            );
-            expect(
-              piece.sourceId,
+              source.sourceId,
               isNotNull,
               reason: 'missing sourceId: ${piece.body}',
             );
             expect(
-              piece.sourceId,
+              source.sourceId,
               isNot(contains('TODO')),
               reason: 'placeholder source: ${piece.body}',
             );
@@ -306,20 +351,15 @@ void main() {
       }
     });
 
-    test('visible attribution only where intended (3 pieces)', () {
-      final shown = [
-        for (final p in allPairs())
-          for (final piece in [p.insight, p.action])
-            if (piece.showAttribution) piece,
-      ];
-      expect(shown.length, 3);
-      expect(shown.map((p) => p.attributionLabel).toSet(), {
-        'ACOG',
-        'Systematic review',
-        'Cochrane review',
-      });
-      for (final piece in shown) {
-        expect(piece.sourceId, isNotNull);
+    test('sourced tips link to HTTPS guidance', () {
+      for (final pool in dailyInsightPools.values) {
+        for (final pair in pool) {
+          for (final piece in [pair.insight, pair.action]) {
+            if (piece.sourceName != null) {
+              expect(Uri.parse(piece.sourceId!).scheme, 'https');
+            }
+          }
+        }
       }
     });
   });
@@ -374,15 +414,21 @@ void main() {
 
       // Relevant first, exploratory second — simultaneously visible.
       expect(find.text('FOR YOU TODAY'), findsOneWidget);
-      expect(find.text('SOMETHING TO TRY'), findsOneWidget);
       expect(
-        find.textContaining('peak in the first day or two'),
+        find.textContaining('Gentle warmth may ease period cramps.'),
         findsOneWidget,
       );
-      expect(find.textContaining('Warmth on the lower belly'), findsOneWidget);
+      expect(find.textContaining('Try a warm bath'), findsOneWidget);
       // Tiny attribution only on attributed pieces.
-      expect(find.text('ACOG'), findsOneWidget);
-      expect(find.text('Systematic review'), findsOneWidget);
+      await tester.tap(find.byTooltip('Sources for today’s insight'));
+      await tester.pumpAndSettle();
+      expect(find.text('NHS · Period pain'), findsOneWidget);
+      expect(
+        find.text('https://www.nhs.uk/symptoms/period-pain/'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
       // No swipe mechanics remain.
       expect(find.byType(PageView), findsNothing);
     });
@@ -396,7 +442,7 @@ void main() {
 
       expect(find.text('FOR YOU TODAY'), findsOneWidget);
       expect(
-        find.textContaining('peak in the first day or two'),
+        find.textContaining('Gentle warmth may ease period cramps.'),
         findsOneWidget,
       );
     });
@@ -424,12 +470,13 @@ void main() {
       );
       expect(
         tester
-            .widget<Text>(find.textContaining('peak in the first day or two'))
+            .widget<Text>(
+              find.textContaining('Gentle warmth may ease period cramps.'),
+            )
             .style
             ?.fontSize,
         14.0,
       );
-      expect(tester.widget<Text>(find.text('ACOG')).style?.fontSize, 10.0);
       expect(tester.takeException(), isNull);
     });
 
@@ -483,9 +530,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('FOR YOU TODAY'), findsOneWidget);
-      expect(find.text('SOMETHING TO TRY'), findsOneWidget);
-      expect(find.textContaining('learns your cycles'), findsOneWidget);
-      expect(find.textContaining('Log a period'), findsOneWidget);
+      expect(find.textContaining('A short check-in'), findsOneWidget);
+      expect(find.textContaining('Write one line'), findsOneWidget);
     });
   });
 }

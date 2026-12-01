@@ -100,6 +100,26 @@ void main() {
     expect(find.text('Log Period Ended Today'), findsOneWidget);
   });
 
+  testWidgets('Home refresh restores the dismissed daily tip', (tester) async {
+    await _pumpHome(tester, cycle: const NoData<CurrentCycleResponse?>());
+    final tip = find.text('Gentle warmth may ease period cramps.');
+    expect(tip, findsOneWidget);
+
+    final card = find.byKey(const Key('daily_insight_card'));
+    await tester.ensureVisible(card);
+    await tester.drag(card, const Offset(700, 0));
+    await tester.pumpAndSettle();
+    expect(tip, findsNothing);
+
+    final refresh = tester.widget<RefreshIndicator>(
+      find.byType(RefreshIndicator),
+    );
+    final refreshed = refresh.onRefresh();
+    await tester.pumpAndSettle();
+    await refreshed;
+    expect(tip, findsOneWidget);
+  });
+
   // Item 2: calendar semantic colors from tokens (light + dark).
   // Ranges are computed from "today" so every target label is unique and
   // in-month on any run date (outside labels are only month tails/heads).
@@ -223,10 +243,7 @@ void main() {
       final todayDeco = todayCell.decoration as BoxDecoration;
       expect(todayDeco.color, neutral);
       expect(todayDeco.border?.top.color, colors.onSurface);
-      expect(
-        tester.widget<Text>(find.text('${now.day}')).style?.color,
-        colors.onSurface,
-      );
+      expect((todayCell.child as Text).style?.color, colors.onSurface);
 
       // Ordinary logged day: solid primary rose A + onPrimary text.
       final loggedCell = decoratedDayCell(tester, '$loggedMid');
@@ -301,10 +318,7 @@ void main() {
       final todayDeco = todayCell.decoration as BoxDecoration;
       expect(todayDeco.color, neutral);
       expect(todayDeco.border?.top.color, colors.onSurface);
-      expect(
-        tester.widget<Text>(find.text('${now.day}')).style?.color,
-        colors.onSurface,
-      );
+      expect((todayCell.child as Text).style?.color, colors.onSurface);
 
       const indigoDefault = Color(0xFF5C6BC0);
       final indigoCells = tester
@@ -538,7 +552,7 @@ void main() {
       expect(first, isA<AsyncData<InsightPair?>>());
       expect(
         (first as AsyncData<InsightPair?>).value?.insight.body,
-        contains('first day or two'),
+        contains('Gentle warmth'),
       );
 
       // Rebuilds/re-reads never re-resolve.
@@ -565,7 +579,7 @@ void main() {
         expect(state, isA<AsyncData<InsightPair?>>());
         expect(
           (state as AsyncData<InsightPair?>).value?.action.body,
-          contains('magnesium-rich'),
+          contains('symptom'),
         );
 
         // Explicit refresh still works (re-resolution path intact).
@@ -593,7 +607,7 @@ void main() {
       expect(state, isA<AsyncData<InsightPair?>>());
       expect(
         (state as AsyncData<InsightPair?>).value?.insight.body,
-        contains('learns your cycles'),
+        contains('A short check-in'),
       );
     });
   });
