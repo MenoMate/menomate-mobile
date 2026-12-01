@@ -100,6 +100,26 @@ void main() {
     expect(find.text('Log Period Ended Today'), findsOneWidget);
   });
 
+  testWidgets('Home refresh restores the dismissed daily tip', (tester) async {
+    await _pumpHome(tester, cycle: const NoData<CurrentCycleResponse?>());
+    final tip = find.text('Gentle warmth may ease period cramps.');
+    expect(tip, findsOneWidget);
+
+    final card = find.byKey(const Key('daily_insight_card'));
+    await tester.ensureVisible(card);
+    await tester.drag(card, const Offset(700, 0));
+    await tester.pumpAndSettle();
+    expect(tip, findsNothing);
+
+    final refresh = tester.widget<RefreshIndicator>(
+      find.byType(RefreshIndicator),
+    );
+    final refreshed = refresh.onRefresh();
+    await tester.pumpAndSettle();
+    await refreshed;
+    expect(tip, findsOneWidget);
+  });
+
   // Item 2: calendar semantic colors from tokens (light + dark).
   // Ranges are computed from "today" so every target label is unique and
   // in-month on any run date (outside labels are only month tails/heads).
