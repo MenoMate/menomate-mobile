@@ -223,10 +223,7 @@ void main() {
       final todayDeco = todayCell.decoration as BoxDecoration;
       expect(todayDeco.color, neutral);
       expect(todayDeco.border?.top.color, colors.onSurface);
-      expect(
-        tester.widget<Text>(find.text('${now.day}')).style?.color,
-        colors.onSurface,
-      );
+      expect((todayCell.child as Text).style?.color, colors.onSurface);
 
       // Ordinary logged day: solid primary rose A + onPrimary text.
       final loggedCell = decoratedDayCell(tester, '$loggedMid');
@@ -301,10 +298,7 @@ void main() {
       final todayDeco = todayCell.decoration as BoxDecoration;
       expect(todayDeco.color, neutral);
       expect(todayDeco.border?.top.color, colors.onSurface);
-      expect(
-        tester.widget<Text>(find.text('${now.day}')).style?.color,
-        colors.onSurface,
-      );
+      expect((todayCell.child as Text).style?.color, colors.onSurface);
 
       const indigoDefault = Color(0xFF5C6BC0);
       final indigoCells = tester
