@@ -317,7 +317,7 @@ class HomeTab extends ConsumerWidget {
                                   Padding(
                                     padding: const EdgeInsets.only(top: 2),
                                     child: Icon(
-                                      Icons.auto_awesome_outlined,
+                                      Icons.event_outlined,
                                       size: 15,
                                       color: colorScheme.tertiary,
                                     ),
