@@ -280,7 +280,7 @@ class _DailyInsightCardState extends ConsumerState<DailyInsightCard> {
                   ),
                   const SizedBox(height: 4),
                   InsightPieceBody(piece: insight),
-                  if (action != null) ...[
+                  if (action != null && action.body.isNotEmpty) ...[
                     const SizedBox(height: 6),
                     InsightPieceBody(piece: action, quiet: true),
                   ],
