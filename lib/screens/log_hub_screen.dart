@@ -146,7 +146,7 @@ class _LogHubScreenState extends ConsumerState<LogHubScreen> {
                 width: double.infinity,
                 child: OutlinedButton.icon(
                   onPressed: () => context.push('/calendar/day?date=$_iso'),
-                  icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                  icon: const Icon(Icons.chevron_right_rounded, size: 16),
                   label: const Text('View day detail'),
                 ),
               ),
