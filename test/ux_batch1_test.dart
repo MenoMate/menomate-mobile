@@ -538,7 +538,7 @@ void main() {
       expect(first, isA<AsyncData<InsightPair?>>());
       expect(
         (first as AsyncData<InsightPair?>).value?.insight.body,
-        contains('first day or two'),
+        contains('Gentle warmth'),
       );
 
       // Rebuilds/re-reads never re-resolve.
@@ -565,7 +565,7 @@ void main() {
         expect(state, isA<AsyncData<InsightPair?>>());
         expect(
           (state as AsyncData<InsightPair?>).value?.action.body,
-          contains('magnesium-rich'),
+          contains('symptom'),
         );
 
         // Explicit refresh still works (re-resolution path intact).
@@ -593,7 +593,7 @@ void main() {
       expect(state, isA<AsyncData<InsightPair?>>());
       expect(
         (state as AsyncData<InsightPair?>).value?.insight.body,
-        contains('learns your cycles'),
+        contains('A short check-in'),
       );
     });
   });
