@@ -254,40 +254,9 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
               if (!showDiscovery) ...[
                 _DeviceCard(
                   colorScheme: colorScheme,
-                  child: const WearableControlPanel(),
-                ),
-                const SizedBox(height: 16),
-
-                // 4. Session Status & Truthful Lifecycle
-                _DeviceCard(
-                  colorScheme: colorScheme,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Session Status',
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        !isConnected
-                            ? 'Disconnected — connect your wearable to view live hardware status.'
-                            : deviceStatus.rawJson == null
-                            ? 'Connected — awaiting live telemetry from device.'
-                            : deviceStatus.isHeaterActive ||
-                                  deviceStatus.isMotorActive
-                            ? 'The device reports an active actuator.'
-                            : 'The device reports no active actuators.',
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: colorScheme.secondary,
-                          height: 1.4,
-                        ),
-                      ),
-                    ],
+                  child: WearableControlPanel(
+                    isConnected: isConnected,
+                    status: deviceStatus,
                   ),
                 ),
                 const SizedBox(height: 16),

@@ -1,12 +1,29 @@
 import 'package:flutter/material.dart';
 
+import '../models/wearable_state.dart';
+
 class WearableControlPanel extends StatelessWidget {
-  const WearableControlPanel({super.key});
+  const WearableControlPanel({
+    super.key,
+    required this.isConnected,
+    required this.status,
+  });
+
+  final bool isConnected;
+  final WearableDeviceStatus status;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final hasStatus = isConnected && status.rawJson != null;
+    final statusMessage = !isConnected
+        ? 'Reconnect to see live device status.'
+        : !hasStatus
+        ? 'Connected. Waiting for the wearable to report its status.'
+        : status.isHeaterActive || status.isMotorActive
+        ? 'The wearable reports active heat or vibration.'
+        : 'The wearable reports no active heat or vibration.';
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -36,26 +53,24 @@ class WearableControlPanel extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 8),
-        const ListTile(
+        Text(statusMessage, style: theme.textTheme.bodyMedium),
+        ListTile(
           contentPadding: EdgeInsets.zero,
-          leading: Icon(Icons.power_settings_new),
-          title: Text('Power'),
-          trailing: Icon(Icons.lock_outline),
-          enabled: false,
+          leading: const Icon(Icons.power_settings_new),
+          title: const Text('Power'),
+          subtitle: hasStatus ? Text(status.isPowerOn ? 'On' : 'Off') : null,
         ),
-        const ListTile(
+        ListTile(
           contentPadding: EdgeInsets.zero,
-          leading: Icon(Icons.local_fire_department_outlined),
-          title: Text('Heat'),
-          trailing: Icon(Icons.lock_outline),
-          enabled: false,
+          leading: const Icon(Icons.local_fire_department_outlined),
+          title: const Text('Heat'),
+          subtitle: hasStatus ? Text(status.heatLevel.label) : null,
         ),
-        const ListTile(
+        ListTile(
           contentPadding: EdgeInsets.zero,
-          leading: Icon(Icons.vibration),
-          title: Text('Vibration'),
-          trailing: Icon(Icons.lock_outline),
-          enabled: false,
+          leading: const Icon(Icons.vibration),
+          title: const Text('Vibration'),
+          subtitle: hasStatus ? Text(status.motorMode.label) : null,
         ),
       ],
     );
