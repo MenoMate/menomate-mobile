@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/wearable_state.dart';
 import '../providers/wearable_config_provider.dart';
 import '../services/ble_service.dart';
+import '../widgets/wearable_control_panel.dart';
 
 class DeviceScreen extends ConsumerStatefulWidget {
   const DeviceScreen({super.key});
@@ -250,76 +251,10 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
                 const SizedBox(height: 16),
               ],
 
-              // 3. Controls & Safety Gate (shown when configured or connected)
               if (!showDiscovery) ...[
                 _DeviceCard(
                   colorScheme: colorScheme,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Icon(
-                            config.hardwareSafetyValidated
-                                ? Icons.verified_user_outlined
-                                : Icons.shield_outlined,
-                            color: colorScheme.primary,
-                            size: 20,
-                          ),
-                          const SizedBox(width: 8),
-                          const Expanded(
-                            child: Text(
-                              'Wearable Controls & Safety',
-                              style: TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      if (!config.hardwareSafetyValidated)
-                        Container(
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: colorScheme.primary.withValues(alpha: 0.08),
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(
-                              color: colorScheme.primary.withValues(alpha: 0.3),
-                            ),
-                          ),
-                          child: Text(
-                            'Actuator controls (heater and vibration) are disabled while the wearable prototype undergoes thermal and electrical safety validation. You can still pair the prototype and view its connection status.',
-                            style: TextStyle(
-                              fontSize: 13,
-                              height: 1.4,
-                              color: colorScheme.onSurface,
-                            ),
-                          ),
-                        ),
-                      const SizedBox(height: 12),
-                      Text(
-                        deviceStatus.rawJson == null
-                            ? 'Capabilities: Reported by device upon verified connection'
-                            : 'Capabilities: Thermal comfort relay · Vibration motor',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: colorScheme.secondary,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        deviceStatus.rawJson == null
-                            ? 'Session telemetry unavailable until device reports status.'
-                            : 'Reported device state: Power ${deviceStatus.isPowerOn ? 'ON' : 'OFF'} · Heat ${deviceStatus.heatLevel.label} · Motor ${deviceStatus.motorMode.label}',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: colorScheme.secondary,
-                        ),
-                      ),
-                    ],
-                  ),
+                  child: const WearableControlPanel(),
                 ),
                 const SizedBox(height: 16),
 
