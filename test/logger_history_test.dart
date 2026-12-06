@@ -58,6 +58,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.textContaining('new log'), findsOneWidget);
+    final notes = find.text('Notes (optional)');
+    await tester.ensureVisible(notes);
+    await tester.tap(notes);
+    await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).first, 'mild headache');
     _tallViewport(tester);
     await tester.pump();
