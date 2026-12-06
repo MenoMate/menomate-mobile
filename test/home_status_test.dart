@@ -79,7 +79,16 @@ void main() {
           ),
         ),
       );
-      expect(find.text('Log today').hitTestable(), findsOneWidget);
+      final log = find.text('Log today');
+      expect(log.hitTestable(), findsOneWidget);
+      expect(
+        tester.getBottomLeft(find.byType(InteractiveCycleRing)).dy,
+        lessThan(tester.getTopLeft(log).dy),
+      );
+      expect(
+        tester.getBottomLeft(log).dy,
+        lessThan(tester.getTopLeft(find.byType(DailyInsightCard)).dy),
+      );
       final why = find.text('Why this estimate?');
       await tester.ensureVisible(why);
       await tester.tap(why);
@@ -289,5 +298,6 @@ void main() {
     );
     expect(find.text('Period in progress'), findsNothing);
     expect(find.textContaining('Last period ended'), findsNothing);
+    expect(find.text('Log today').hitTestable(), findsOneWidget);
   });
 }
