@@ -22,6 +22,7 @@ class NotificationPreferences {
   final int periodMinute;
   final PeriodReminderMode periodMode;
 
+  final bool discreetReminders;
   final bool permissionDenied;
 
   const NotificationPreferences({
@@ -34,6 +35,7 @@ class NotificationPreferences {
     this.periodHour = 9,
     this.periodMinute = 0,
     this.periodMode = PeriodReminderMode.oneShot,
+    this.discreetReminders = true,
     this.permissionDenied = false,
   });
 
@@ -47,6 +49,7 @@ class NotificationPreferences {
     int? periodHour,
     int? periodMinute,
     PeriodReminderMode? periodMode,
+    bool? discreetReminders,
     bool? permissionDenied,
   }) {
     return NotificationPreferences(
@@ -60,6 +63,7 @@ class NotificationPreferences {
       periodHour: periodHour ?? this.periodHour,
       periodMinute: periodMinute ?? this.periodMinute,
       periodMode: periodMode ?? this.periodMode,
+      discreetReminders: discreetReminders ?? this.discreetReminders,
       permissionDenied: permissionDenied ?? this.permissionDenied,
     );
   }
@@ -460,6 +464,9 @@ class NotificationService {
         ? tz.TZDateTime.from(nowOverride, tz.local)
         : tz.TZDateTime.now(tz.local);
 
+    const discreetTitle = 'MenoMate reminder';
+    const discreetBody = 'Open MenoMate to see your reminder.';
+
     // 1. Daily Check-in Reminder
     if (!prefs.dailyCheckInEnabled) {
       await cancelDailyReminder();
@@ -478,8 +485,12 @@ class NotificationService {
       }
       await _scheduler.scheduleDaily(
         id: dailyCheckInId,
-        title: 'Daily Symptom Check-in',
-        body: 'Take a moment to log how you feel today in MenoMate.',
+        title: prefs.discreetReminders
+            ? discreetTitle
+            : 'Daily Symptom Check-in',
+        body: prefs.discreetReminders
+            ? discreetBody
+            : 'Take a moment to log how you feel today in MenoMate.',
         scheduledDate: candidate,
         payload: '/logger',
         channelId: dailyChannelId,
@@ -500,8 +511,11 @@ class NotificationService {
 
     final predicted = cycle.predictedNextPeriod!;
     final todayDate = DateTime(now.year, now.month, now.day);
-    final predictedDate =
-        DateTime(predicted.year, predicted.month, predicted.day);
+    final predictedDate = DateTime(
+      predicted.year,
+      predicted.month,
+      predicted.day,
+    );
 
     // Do not schedule if predicted date is today or in the past, or if a
     // period was already started today.
@@ -530,8 +544,12 @@ class NotificationService {
       if (fireAt.isAfter(now)) {
         await _scheduler.scheduleOneShot(
           id: periodReminderBaseId,
-          title: 'Upcoming Period Estimate',
-          body: leadDays == 1
+          title: prefs.discreetReminders
+              ? discreetTitle
+              : 'Upcoming Period Estimate',
+          body: prefs.discreetReminders
+              ? discreetBody
+              : leadDays == 1
               ? 'Your next period is estimated to start tomorrow.'
               : 'Your next period is estimated in about $leadDays days.',
           scheduledDate: fireAt,
@@ -544,8 +562,9 @@ class NotificationService {
       // Finite daily sequence from max(todayDate, startWindowDate) through
       // the day before predictedDate (capped at maxPeriodReminderIds).
       int slot = 0;
-      DateTime cursor =
-          startWindowDate.isBefore(todayDate) ? todayDate : startWindowDate;
+      DateTime cursor = startWindowDate.isBefore(todayDate)
+          ? todayDate
+          : startWindowDate;
       while (cursor.isBefore(predictedDate) && slot < maxPeriodReminderIds) {
         final fireAt = tz.TZDateTime(
           tz.local,
@@ -559,8 +578,12 @@ class NotificationService {
           final daysLeft = predictedDate.difference(cursor).inDays;
           await _scheduler.scheduleOneShot(
             id: periodReminderBaseId + slot,
-            title: 'Upcoming Period Estimate',
-            body: daysLeft == 1
+            title: prefs.discreetReminders
+                ? discreetTitle
+                : 'Upcoming Period Estimate',
+            body: prefs.discreetReminders
+                ? discreetBody
+                : daysLeft == 1
                 ? 'Your next period is estimated to start tomorrow.'
                 : 'Your next period is estimated in about $daysLeft days.',
             scheduledDate: fireAt,
