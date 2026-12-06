@@ -9,6 +9,7 @@ import '../data/app_database.dart' show OfflineAdoptionCounts, toIsoDate;
 import '../data/sync_policy.dart';
 import '../models/care.dart';
 import '../models/cycle.dart';
+import '../models/daily_log.dart';
 import '../models/summary.dart';
 import '../services/api_service.dart';
 import 'care_consent_provider.dart';
@@ -84,6 +85,19 @@ final careServerInsightsProvider =
       } catch (_) {
         return (items: const <CareInsight>[], serverUnavailable: true);
       }
+    });
+
+/// Bounded local entries for calendar filters and underlying observations.
+final localLogsInRangeProvider = FutureProvider.autoDispose
+    .family<List<DailyLogResponse>, ({String start, String end})>((
+      ref,
+      range,
+    ) async {
+      final userId = ref.watch(currentUserIdProvider);
+      if (userId == null) return const [];
+      return ref
+          .watch(dailyLogRepositoryProvider)
+          .loadLocalLogsInRange(userId, start: range.start, end: range.end);
     });
 
 /// Offline-capable local pattern summary derived from Drift cycles & logs.
@@ -171,6 +185,7 @@ void refreshAllAppData(WidgetRef ref) {
   ref.invalidate(cycleListProvider);
   ref.invalidate(symptomFrequencyProvider);
   ref.invalidate(localPatternSummaryProvider);
+  ref.invalidate(localLogsInRangeProvider);
   ref.invalidate(careServerInsightsProvider);
   ref.invalidate(profileProvider);
   ref.invalidate(healthContextProvider);
@@ -198,6 +213,7 @@ void refreshProviders(Ref ref) {
   ref.invalidate(cycleListProvider);
   ref.invalidate(symptomFrequencyProvider);
   ref.invalidate(localPatternSummaryProvider);
+  ref.invalidate(localLogsInRangeProvider);
   ref.invalidate(careServerInsightsProvider);
   ref.invalidate(profileProvider);
   ref.invalidate(healthContextProvider);
