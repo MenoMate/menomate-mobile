@@ -255,6 +255,7 @@ class FakeApiService extends ApiService {
       userId: 'user-a',
       logDate: date,
       pain: payload.pain,
+      dailyImpact: payload.dailyImpact,
       mood: payload.mood,
       discharge: payload.discharge,
       flow: payload.flow,

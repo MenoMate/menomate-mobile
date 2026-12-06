@@ -78,6 +78,7 @@ class _SymptomLoggerScreenState extends ConsumerState<SymptomLoggerScreen> {
 
   /// Null = not logged (no fake selection is ever displayed).
   int? _pain;
+  DailyImpact? _dailyImpact;
 
   /// Multi-select moods (canonical ids). Empty = not logged.
   final Set<String> _moods = {};
@@ -148,6 +149,7 @@ class _SymptomLoggerScreenState extends ConsumerState<SymptomLoggerScreen> {
       _existedAtOpen = log != null;
       if (log != null) {
         _pain = log.pain;
+        _dailyImpact = log.dailyImpact;
         _moods
           ..clear()
           ..addAll((log.mood ?? []).where(_moodOptions.contains));
@@ -201,6 +203,7 @@ class _SymptomLoggerScreenState extends ConsumerState<SymptomLoggerScreen> {
     final payload = DailyLogCreate(
       logDate: _dateString,
       pain: _pain,
+      dailyImpact: _dailyImpact,
       // Canonical order keeps the stored array deterministic.
       mood: _moods.isEmpty
           ? null
@@ -460,6 +463,24 @@ class _SymptomLoggerScreenState extends ConsumerState<SymptomLoggerScreen> {
                 _buildSeverityRow(sym, context, selectedFill),
             ],
             const SizedBox(height: 16),
+            _buildFieldLabel(
+              context,
+              Icons.event_note_outlined,
+              'Daily impact (optional)',
+              null,
+            ),
+            const SizedBox(height: 4),
+            const Text('How much did symptoms affect your day?'),
+            const SizedBox(height: 8),
+            _buildChipWrap<DailyImpact>(
+              values: DailyImpact.values,
+              isSelected: (impact) => _dailyImpact == impact,
+              onTap: (impact) => setState(
+                () => _dailyImpact = _dailyImpact == impact ? null : impact,
+              ),
+              labelOf: (impact) => impact.label,
+              selectedFill: selectedFill,
+            ),
             const SizedBox(height: 20),
 
             if (isRecordedPeriod) ...[

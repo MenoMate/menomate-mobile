@@ -63,6 +63,7 @@ void main() {
                   userId: user,
                   logDate: date,
                   pain: const Value(0),
+                  dailyImpact: const Value('some'),
                   flow: const Value('light'),
                   notes: Value(note),
                 ),
@@ -111,7 +112,12 @@ void main() {
       }
 
       final first = await preview();
-      expect(first, contains('Flow: light · Pain: 0/10 · Symptoms: Headache'));
+      expect(
+        first,
+        contains(
+          'Flow: light · Pain: 0/10 · Daily impact: Some impact · Symptoms: Headache',
+        ),
+      );
       expect(first, isNot(contains('A private note')));
       expect(first, isNot(contains('2020-01-01')));
       expect(first, isNot(contains('Current estimate')));

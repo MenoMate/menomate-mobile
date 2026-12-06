@@ -1240,6 +1240,17 @@ class $LocalDailyLogsTable extends LocalDailyLogs
     type: DriftSqlType.int,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _dailyImpactMeta = const VerificationMeta(
+    'dailyImpact',
+  );
+  @override
+  late final GeneratedColumn<String> dailyImpact = GeneratedColumn<String>(
+    'daily_impact',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _moodMeta = const VerificationMeta('mood');
   @override
   late final GeneratedColumn<String> mood = GeneratedColumn<String>(
@@ -1306,6 +1317,7 @@ class $LocalDailyLogsTable extends LocalDailyLogs
     userId,
     logDate,
     pain,
+    dailyImpact,
     mood,
     flow,
     discharge,
@@ -1348,6 +1360,15 @@ class $LocalDailyLogsTable extends LocalDailyLogs
       context.handle(
         _painMeta,
         pain.isAcceptableOrUnknown(data['pain']!, _painMeta),
+      );
+    }
+    if (data.containsKey('daily_impact')) {
+      context.handle(
+        _dailyImpactMeta,
+        dailyImpact.isAcceptableOrUnknown(
+          data['daily_impact']!,
+          _dailyImpactMeta,
+        ),
       );
     }
     if (data.containsKey('mood')) {
@@ -1409,6 +1430,10 @@ class $LocalDailyLogsTable extends LocalDailyLogs
         DriftSqlType.int,
         data['${effectivePrefix}pain'],
       ),
+      dailyImpact: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}daily_impact'],
+      ),
       mood: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}mood'],
@@ -1452,6 +1477,7 @@ class LocalDailyLog extends DataClass implements Insertable<LocalDailyLog> {
   final String userId;
   final String logDate;
   final int? pain;
+  final String? dailyImpact;
   final String? mood;
   final String? flow;
   final String? discharge;
@@ -1463,6 +1489,7 @@ class LocalDailyLog extends DataClass implements Insertable<LocalDailyLog> {
     required this.userId,
     required this.logDate,
     this.pain,
+    this.dailyImpact,
     this.mood,
     this.flow,
     this.discharge,
@@ -1478,6 +1505,9 @@ class LocalDailyLog extends DataClass implements Insertable<LocalDailyLog> {
     map['log_date'] = Variable<String>(logDate);
     if (!nullToAbsent || pain != null) {
       map['pain'] = Variable<int>(pain);
+    }
+    if (!nullToAbsent || dailyImpact != null) {
+      map['daily_impact'] = Variable<String>(dailyImpact);
     }
     if (!nullToAbsent || mood != null) {
       map['mood'] = Variable<String>(mood);
@@ -1506,6 +1536,9 @@ class LocalDailyLog extends DataClass implements Insertable<LocalDailyLog> {
       userId: Value(userId),
       logDate: Value(logDate),
       pain: pain == null && nullToAbsent ? const Value.absent() : Value(pain),
+      dailyImpact: dailyImpact == null && nullToAbsent
+          ? const Value.absent()
+          : Value(dailyImpact),
       mood: mood == null && nullToAbsent ? const Value.absent() : Value(mood),
       flow: flow == null && nullToAbsent ? const Value.absent() : Value(flow),
       discharge: discharge == null && nullToAbsent
@@ -1529,6 +1562,7 @@ class LocalDailyLog extends DataClass implements Insertable<LocalDailyLog> {
       userId: serializer.fromJson<String>(json['userId']),
       logDate: serializer.fromJson<String>(json['logDate']),
       pain: serializer.fromJson<int?>(json['pain']),
+      dailyImpact: serializer.fromJson<String?>(json['dailyImpact']),
       mood: serializer.fromJson<String?>(json['mood']),
       flow: serializer.fromJson<String?>(json['flow']),
       discharge: serializer.fromJson<String?>(json['discharge']),
@@ -1547,6 +1581,7 @@ class LocalDailyLog extends DataClass implements Insertable<LocalDailyLog> {
       'userId': serializer.toJson<String>(userId),
       'logDate': serializer.toJson<String>(logDate),
       'pain': serializer.toJson<int?>(pain),
+      'dailyImpact': serializer.toJson<String?>(dailyImpact),
       'mood': serializer.toJson<String?>(mood),
       'flow': serializer.toJson<String?>(flow),
       'discharge': serializer.toJson<String?>(discharge),
@@ -1563,6 +1598,7 @@ class LocalDailyLog extends DataClass implements Insertable<LocalDailyLog> {
     String? userId,
     String? logDate,
     Value<int?> pain = const Value.absent(),
+    Value<String?> dailyImpact = const Value.absent(),
     Value<String?> mood = const Value.absent(),
     Value<String?> flow = const Value.absent(),
     Value<String?> discharge = const Value.absent(),
@@ -1574,6 +1610,7 @@ class LocalDailyLog extends DataClass implements Insertable<LocalDailyLog> {
     userId: userId ?? this.userId,
     logDate: logDate ?? this.logDate,
     pain: pain.present ? pain.value : this.pain,
+    dailyImpact: dailyImpact.present ? dailyImpact.value : this.dailyImpact,
     mood: mood.present ? mood.value : this.mood,
     flow: flow.present ? flow.value : this.flow,
     discharge: discharge.present ? discharge.value : this.discharge,
@@ -1587,6 +1624,9 @@ class LocalDailyLog extends DataClass implements Insertable<LocalDailyLog> {
       userId: data.userId.present ? data.userId.value : this.userId,
       logDate: data.logDate.present ? data.logDate.value : this.logDate,
       pain: data.pain.present ? data.pain.value : this.pain,
+      dailyImpact: data.dailyImpact.present
+          ? data.dailyImpact.value
+          : this.dailyImpact,
       mood: data.mood.present ? data.mood.value : this.mood,
       flow: data.flow.present ? data.flow.value : this.flow,
       discharge: data.discharge.present ? data.discharge.value : this.discharge,
@@ -1603,6 +1643,7 @@ class LocalDailyLog extends DataClass implements Insertable<LocalDailyLog> {
           ..write('userId: $userId, ')
           ..write('logDate: $logDate, ')
           ..write('pain: $pain, ')
+          ..write('dailyImpact: $dailyImpact, ')
           ..write('mood: $mood, ')
           ..write('flow: $flow, ')
           ..write('discharge: $discharge, ')
@@ -1619,6 +1660,7 @@ class LocalDailyLog extends DataClass implements Insertable<LocalDailyLog> {
     userId,
     logDate,
     pain,
+    dailyImpact,
     mood,
     flow,
     discharge,
@@ -1634,6 +1676,7 @@ class LocalDailyLog extends DataClass implements Insertable<LocalDailyLog> {
           other.userId == this.userId &&
           other.logDate == this.logDate &&
           other.pain == this.pain &&
+          other.dailyImpact == this.dailyImpact &&
           other.mood == this.mood &&
           other.flow == this.flow &&
           other.discharge == this.discharge &&
@@ -1647,6 +1690,7 @@ class LocalDailyLogsCompanion extends UpdateCompanion<LocalDailyLog> {
   final Value<String> userId;
   final Value<String> logDate;
   final Value<int?> pain;
+  final Value<String?> dailyImpact;
   final Value<String?> mood;
   final Value<String?> flow;
   final Value<String?> discharge;
@@ -1658,6 +1702,7 @@ class LocalDailyLogsCompanion extends UpdateCompanion<LocalDailyLog> {
     this.userId = const Value.absent(),
     this.logDate = const Value.absent(),
     this.pain = const Value.absent(),
+    this.dailyImpact = const Value.absent(),
     this.mood = const Value.absent(),
     this.flow = const Value.absent(),
     this.discharge = const Value.absent(),
@@ -1670,6 +1715,7 @@ class LocalDailyLogsCompanion extends UpdateCompanion<LocalDailyLog> {
     required String userId,
     required String logDate,
     this.pain = const Value.absent(),
+    this.dailyImpact = const Value.absent(),
     this.mood = const Value.absent(),
     this.flow = const Value.absent(),
     this.discharge = const Value.absent(),
@@ -1683,6 +1729,7 @@ class LocalDailyLogsCompanion extends UpdateCompanion<LocalDailyLog> {
     Expression<String>? userId,
     Expression<String>? logDate,
     Expression<int>? pain,
+    Expression<String>? dailyImpact,
     Expression<String>? mood,
     Expression<String>? flow,
     Expression<String>? discharge,
@@ -1695,6 +1742,7 @@ class LocalDailyLogsCompanion extends UpdateCompanion<LocalDailyLog> {
       if (userId != null) 'user_id': userId,
       if (logDate != null) 'log_date': logDate,
       if (pain != null) 'pain': pain,
+      if (dailyImpact != null) 'daily_impact': dailyImpact,
       if (mood != null) 'mood': mood,
       if (flow != null) 'flow': flow,
       if (discharge != null) 'discharge': discharge,
@@ -1709,6 +1757,7 @@ class LocalDailyLogsCompanion extends UpdateCompanion<LocalDailyLog> {
     Value<String>? userId,
     Value<String>? logDate,
     Value<int?>? pain,
+    Value<String?>? dailyImpact,
     Value<String?>? mood,
     Value<String?>? flow,
     Value<String?>? discharge,
@@ -1721,6 +1770,7 @@ class LocalDailyLogsCompanion extends UpdateCompanion<LocalDailyLog> {
       userId: userId ?? this.userId,
       logDate: logDate ?? this.logDate,
       pain: pain ?? this.pain,
+      dailyImpact: dailyImpact ?? this.dailyImpact,
       mood: mood ?? this.mood,
       flow: flow ?? this.flow,
       discharge: discharge ?? this.discharge,
@@ -1744,6 +1794,9 @@ class LocalDailyLogsCompanion extends UpdateCompanion<LocalDailyLog> {
     }
     if (pain.present) {
       map['pain'] = Variable<int>(pain.value);
+    }
+    if (dailyImpact.present) {
+      map['daily_impact'] = Variable<String>(dailyImpact.value);
     }
     if (mood.present) {
       map['mood'] = Variable<String>(mood.value);
@@ -1775,6 +1828,7 @@ class LocalDailyLogsCompanion extends UpdateCompanion<LocalDailyLog> {
           ..write('userId: $userId, ')
           ..write('logDate: $logDate, ')
           ..write('pain: $pain, ')
+          ..write('dailyImpact: $dailyImpact, ')
           ..write('mood: $mood, ')
           ..write('flow: $flow, ')
           ..write('discharge: $discharge, ')
@@ -7569,6 +7623,7 @@ typedef $$LocalDailyLogsTableCreateCompanionBuilder =
       required String userId,
       required String logDate,
       Value<int?> pain,
+      Value<String?> dailyImpact,
       Value<String?> mood,
       Value<String?> flow,
       Value<String?> discharge,
@@ -7582,6 +7637,7 @@ typedef $$LocalDailyLogsTableUpdateCompanionBuilder =
       Value<String> userId,
       Value<String> logDate,
       Value<int?> pain,
+      Value<String?> dailyImpact,
       Value<String?> mood,
       Value<String?> flow,
       Value<String?> discharge,
@@ -7616,6 +7672,11 @@ class $$LocalDailyLogsTableFilterComposer
 
   ColumnFilters<int> get pain => $composableBuilder(
     column: $table.pain,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get dailyImpact => $composableBuilder(
+    column: $table.dailyImpact,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -7680,6 +7741,11 @@ class $$LocalDailyLogsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get dailyImpact => $composableBuilder(
+    column: $table.dailyImpact,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get mood => $composableBuilder(
     column: $table.mood,
     builder: (column) => ColumnOrderings(column),
@@ -7731,6 +7797,11 @@ class $$LocalDailyLogsTableAnnotationComposer
 
   GeneratedColumn<int> get pain =>
       $composableBuilder(column: $table.pain, builder: (column) => column);
+
+  GeneratedColumn<String> get dailyImpact => $composableBuilder(
+    column: $table.dailyImpact,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<String> get mood =>
       $composableBuilder(column: $table.mood, builder: (column) => column);
@@ -7788,6 +7859,7 @@ class $$LocalDailyLogsTableTableManager
                 Value<String> userId = const Value.absent(),
                 Value<String> logDate = const Value.absent(),
                 Value<int?> pain = const Value.absent(),
+                Value<String?> dailyImpact = const Value.absent(),
                 Value<String?> mood = const Value.absent(),
                 Value<String?> flow = const Value.absent(),
                 Value<String?> discharge = const Value.absent(),
@@ -7799,6 +7871,7 @@ class $$LocalDailyLogsTableTableManager
                 userId: userId,
                 logDate: logDate,
                 pain: pain,
+                dailyImpact: dailyImpact,
                 mood: mood,
                 flow: flow,
                 discharge: discharge,
@@ -7812,6 +7885,7 @@ class $$LocalDailyLogsTableTableManager
                 required String userId,
                 required String logDate,
                 Value<int?> pain = const Value.absent(),
+                Value<String?> dailyImpact = const Value.absent(),
                 Value<String?> mood = const Value.absent(),
                 Value<String?> flow = const Value.absent(),
                 Value<String?> discharge = const Value.absent(),
@@ -7823,6 +7897,7 @@ class $$LocalDailyLogsTableTableManager
                 userId: userId,
                 logDate: logDate,
                 pain: pain,
+                dailyImpact: dailyImpact,
                 mood: mood,
                 flow: flow,
                 discharge: discharge,

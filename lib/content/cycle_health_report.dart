@@ -69,6 +69,7 @@ String buildCycleHealthReport({
     final values = [
       if (flow != null) 'Flow: $flow',
       if (log.pain != null) 'Pain: ${log.pain}/10',
+      if (log.dailyImpact case final impact?) 'Daily impact: ${impact.label}',
       if (log.symptoms.isNotEmpty)
         'Symptoms: ${log.symptoms.map((item) => labels[item.symptomType] ?? item.symptomType.replaceAll('_', ' ')).join(', ')}',
       if (includeNotes && notes != null && notes.trim().isNotEmpty)

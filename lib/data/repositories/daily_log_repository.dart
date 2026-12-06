@@ -102,6 +102,7 @@ class DailyLogRepository {
       userId: row.userId,
       logDate: row.logDate,
       pain: row.pain,
+      dailyImpact: DailyImpact.fromStored(row.dailyImpact),
       mood: parseMoods(row.mood),
       discharge: row.discharge,
       flow: row.flow,
@@ -132,6 +133,7 @@ class DailyLogRepository {
                 userId: userId,
                 logDate: isoDate,
                 pain: Value(payload.pain),
+                dailyImpact: Value(payload.dailyImpact?.name),
                 mood: Value(encodedMood),
                 flow: Value(payload.flow),
                 discharge: Value(payload.discharge),
@@ -146,6 +148,7 @@ class DailyLogRepository {
             .write(
               LocalDailyLogsCompanion(
                 pain: Value(payload.pain),
+                dailyImpact: Value(payload.dailyImpact?.name),
                 mood: Value(encodedMood),
                 flow: Value(payload.flow),
                 discharge: Value(payload.discharge),
@@ -258,6 +261,7 @@ class DailyLogRepository {
       DailyLogCreate(
         logDate: remote.logDate,
         pain: remote.pain,
+        dailyImpact: remote.dailyImpact,
         mood: remote.mood,
         discharge: remote.discharge,
         flow: remote.flow,
@@ -342,6 +346,7 @@ class DailyLogRepository {
         DailyLogCreate(
           logDate: isoDate,
           pain: log.pain,
+          dailyImpact: log.dailyImpact,
           mood: log.mood,
           discharge: log.discharge,
           flow: log.flow,
@@ -359,6 +364,9 @@ class DailyLogRepository {
       final current = await _snapshot(userId, isoDate);
       if (!_sameSnapshot(before, current)) return _state(current);
       if (remote != null) {
+        // Older servers may accept the log without persisting the new field.
+        // Keep the local edit queued until the server echoes the impact.
+        if (remote.dailyImpact != log.dailyImpact) return PendingSync(log);
         await _storeFromResponse(userId, remote, SyncState.synced);
         return Fresh(remote);
       }

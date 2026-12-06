@@ -33,6 +33,27 @@ void main() {
     'dizziness',
   };
 
+  test('daily impact saves offline and syncs against the same date', () async {
+    final db = AppDatabase.memory();
+    addTearDown(db.close);
+    final api = FakeApiService()..offline = true;
+    final repo = DailyLogRepository(db, api);
+    final saved = await repo.saveLog(
+      'user-a',
+      DailyLogCreate(logDate: '2026-09-10', dailyImpact: DailyImpact.major),
+    );
+    expect(saved.dataOrNull?.dailyImpact, DailyImpact.major);
+    final reopened = await repo.loadLogLocal('user-a', '2026-09-10');
+    expect(reopened.dataOrNull?.dailyImpact, DailyImpact.major);
+    api.offline = false;
+    await repo.syncPending('user-a');
+    expect(api.serverLogs.values.single.dailyImpact, DailyImpact.major);
+    expect(
+      (await db.select(db.localDailyLogs).getSingle()).syncState,
+      SyncState.synced,
+    );
+  });
+
   group('catalog + serialization', () {
     test('mobile catalog matches the canonical backend set exactly', () {
       expect(kLoggableSymptoms.map((s) => s.id).toSet(), backendSymptomIds);
@@ -54,9 +75,12 @@ void main() {
       expect(zero.toJson()['pain'], 0);
     });
 
-    test('fully empty create serializes to date + empty symptoms only', () {
+    test('empty create explicitly sends null so impact can be cleared', () {
       final json = DailyLogCreate(logDate: '2026-09-10').toJson();
-      expect(json.keys, unorderedEquals(['log_date', 'symptoms']));
+      expect(
+        json.keys,
+        unorderedEquals(['log_date', 'daily_impact', 'symptoms']),
+      );
       expect(json['symptoms'], isEmpty);
     });
 
@@ -363,6 +387,31 @@ void main() {
       row = await (db.select(db.localDailyLogs)).getSingle();
       expect(row.flow, isNull);
     });
+
+    testWidgets(
+      'daily impact distinguishes no impact from clearing the field',
+      (tester) async {
+        final db = AppDatabase.memory();
+        addTearDown(db.close);
+        final api = FakeApiService();
+        await pumpLogger(tester, db, api);
+        await tapVisible(tester, find.text('No impact'));
+        await tapSave(tester);
+        expect(
+          (await db.select(db.localDailyLogs).getSingle()).dailyImpact,
+          'none',
+        );
+        expect(api.serverLogs.values.single.dailyImpact, DailyImpact.none);
+
+        await tapVisible(tester, find.text('No impact'));
+        await tapSave(tester);
+        expect(
+          (await db.select(db.localDailyLogs).getSingle()).dailyImpact,
+          isNull,
+        );
+        expect(api.serverLogs.values.single.dailyImpact, isNull);
+      },
+    );
 
     testWidgets('discharge single-select uses qualitative vocabulary', (
       tester,

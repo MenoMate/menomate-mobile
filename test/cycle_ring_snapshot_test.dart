@@ -10,7 +10,7 @@ import 'package:menomate_mobile/widgets/interactive_cycle_ring.dart';
 import 'offline_fake_api.dart';
 
 void main() {
-  test('upgrading v6 preserves forecasts and marks old phases undated', () async {
+  test('upgrading v6 preserves forecasts and logs with unknown impact', () async {
     final db = AppDatabase(
       NativeDatabase.memory(
         setup: (raw) {
@@ -24,6 +24,16 @@ void main() {
             "INSERT INTO prediction_cache (user_id, phase, predicted_cycle_length, fetched_at) "
             "VALUES ('user-a', 'follicular', 28, 0)",
           );
+          raw.execute('''
+            CREATE TABLE local_daily_logs (
+              id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL,
+              log_date TEXT NOT NULL, pain INTEGER, mood TEXT, flow TEXT,
+              discharge TEXT, notes TEXT, sync_state INTEGER NOT NULL DEFAULT 0,
+              updated_at INTEGER NOT NULL DEFAULT 0, UNIQUE (user_id, log_date)
+            );
+            INSERT INTO local_daily_logs (user_id, log_date, pain) VALUES
+              ('user-a', '2026-01-01', 0);
+          ''');
           raw.execute('PRAGMA user_version = 6');
         },
       ),
@@ -33,6 +43,9 @@ void main() {
     expect(cached.predictedCycleLength, 28);
     expect(cached.phaseCycleDay, isNull);
     expect(cached.phaseCycleStart, isNull);
+    final log = await db.select(db.localDailyLogs).getSingle();
+    expect(log.pain, 0);
+    expect(log.dailyImpact, isNull);
   });
 
   test(
