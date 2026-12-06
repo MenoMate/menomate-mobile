@@ -8,6 +8,7 @@ import '../core/theme.dart';
 import '../data/app_database.dart' show toIsoDate;
 import '../data/sync_policy.dart';
 import '../models/cycle.dart';
+import '../models/daily_log.dart' show kLoggableSymptoms;
 import '../providers/cycle_provider.dart';
 import '../screens/tabs/history_tab.dart' show todayNeutralFill;
 import '../widgets/theme_atmosphere.dart';
@@ -38,6 +39,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
   DateTime _focusedDay = DateTime.now();
   DateTime? _selectedDay = DateTime.now();
   int _year = DateTime.now().year;
+  String _symptom = 'all';
 
   @override
   Widget build(BuildContext context) {
@@ -47,6 +49,22 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
     final currentAsync = ref.watch(currentCycleProvider);
     final cycles = cyclesAsync.value?.dataOrNull;
     final current = currentAsync.value?.dataOrNull;
+    final month = (
+      start: toIsoDate(DateTime(_focusedDay.year, _focusedDay.month)),
+      end: toIsoDate(DateTime(_focusedDay.year, _focusedDay.month + 1, 0)),
+    );
+    final logState = _view == CalendarView.month && _symptom != 'all'
+        ? ref.watch(localLogsInRangeProvider(month))
+        : null;
+    final visibleLogs =
+        logState != null && !logState.isLoading && !logState.hasError
+        ? logState.value
+        : null;
+    final matchingDays = <String>{
+      for (final log in visibleLogs ?? const [])
+        if (log.symptoms.any((entry) => entry.symptomType == _symptom))
+          log.logDate,
+    };
     // Pregnancy mode is dormant for first release; predictions are active.
     const pregnancyActive = false;
 
@@ -93,9 +111,40 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
                 ),
                 const SizedBox(height: 16),
                 if (_view == CalendarView.month) ...[
+                  InputDecorator(
+                    decoration: const InputDecoration(
+                      labelText: 'Symptom filter',
+                    ),
+                    child: DropdownButtonHideUnderline(
+                      child: DropdownButton<String>(
+                        isDense: true,
+                        isExpanded: true,
+                        value: _symptom,
+                        items: [
+                          const DropdownMenuItem(
+                            value: 'all',
+                            child: Text('All days'),
+                          ),
+                          for (final symptom in kLoggableSymptoms)
+                            DropdownMenuItem(
+                              value: symptom.id,
+                              child: Text(
+                                symptom.label,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                        ],
+                        onChanged: (value) {
+                          if (value != null) setState(() => _symptom = value);
+                        },
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
                   _MonthCard(
                     focusedDay: _focusedDay,
                     selectedDay: _selectedDay,
+                    matchingDays: matchingDays,
                     cycles: cycles,
                     current: current,
                     pregnancyActive: pregnancyActive,
@@ -106,6 +155,33 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
                     }),
                   ),
                   const SizedBox(height: 12),
+                  if (logState != null) ...[
+                    Text(
+                      logState.isLoading
+                          ? 'Loading saved entries…'
+                          : logState.hasError
+                          ? 'Saved entries are unavailable.'
+                          : matchingDays.isEmpty
+                          ? 'No matching saved entries this month.'
+                          : 'Matching saved entries',
+                      style: theme.textTheme.titleSmall,
+                    ),
+                    if (!logState.isLoading && !logState.hasError)
+                      Wrap(
+                        spacing: 8,
+                        children: [
+                          for (final date in matchingDays)
+                            ActionChip(
+                              label: Text(
+                                DateFormat.MMMd().format(DateTime.parse(date)),
+                              ),
+                              onPressed: () =>
+                                  context.push('/calendar/day?date=$date'),
+                            ),
+                        ],
+                      ),
+                    const SizedBox(height: 12),
+                  ],
                   _LegendCard(
                     current: current,
                     pregnancyActive: pregnancyActive,
@@ -203,6 +279,7 @@ bool _isPredictedDay(
 class _MonthCard extends StatelessWidget {
   final DateTime focusedDay;
   final DateTime? selectedDay;
+  final Set<String> matchingDays;
   final List<CycleResponse>? cycles;
   final CurrentCycleResponse? current;
   final bool pregnancyActive;
@@ -212,6 +289,7 @@ class _MonthCard extends StatelessWidget {
   const _MonthCard({
     required this.focusedDay,
     required this.selectedDay,
+    required this.matchingDays,
     required this.cycles,
     required this.current,
     this.pregnancyActive = false,
@@ -229,7 +307,9 @@ class _MonthCard extends StatelessWidget {
         border: Border.all(color: colorScheme.outline),
       ),
       padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
-      child: TableCalendar(
+      child: TableCalendar<String>(
+        eventLoader: (day) =>
+            matchingDays.contains(toIsoDate(day)) ? const ['match'] : const [],
         firstDay: DateTime.utc(2020, 1, 1),
         lastDay: DateTime.utc(2030, 12, 31),
         focusedDay: focusedDay,
@@ -258,7 +338,18 @@ class _MonthCard extends StatelessWidget {
           ),
         ),
         onPageChanged: onFocused,
-        calendarBuilders: CalendarBuilders(
+        calendarBuilders: CalendarBuilders<String>(
+          markerBuilder: (context, day, events) => events.isEmpty
+              ? null
+              : Align(
+                  alignment: Alignment.bottomCenter,
+                  child: Icon(
+                    Icons.circle,
+                    size: 6,
+                    color: colorScheme.onSurface,
+                    semanticLabel: 'Matching symptom entry',
+                  ),
+                ),
           defaultBuilder: (ctx, day, foc) => _MonthCell(
             day: day,
             cycles: cycles,
@@ -458,11 +549,7 @@ class _LegendCard extends StatelessWidget {
           Divider(height: 16, color: colorScheme.outline),
           Row(
             children: [
-              Icon(
-                Icons.event_outlined,
-                size: 16,
-                color: colorScheme.tertiary,
-              ),
+              Icon(Icons.event_outlined, size: 16, color: colorScheme.tertiary),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
