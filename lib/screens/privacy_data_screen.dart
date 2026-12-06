@@ -27,26 +27,27 @@ class PrivacyDataScreen extends ConsumerWidget {
                   borderRadius: BorderRadius.circular(18),
                   border: Border.all(color: colorScheme.outline),
                 ),
-                child: Row(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(
-                      offline
-                          ? Icons.cloud_off_outlined
-                          : Icons.cloud_done_outlined,
-                      color: colorScheme.primary,
+                    Text(
+                      'On this device',
+                      style: Theme.of(context).textTheme.titleSmall,
                     ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        offline
-                            ? 'Saved on this device — you are tracking without an account. Sign in anytime to sync.'
-                            : 'Signed in — your cycle and daily logs sync securely to your account.',
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: colorScheme.secondary,
-                          height: 1.35,
-                        ),
-                      ),
+                    const SizedBox(height: 4),
+                    const Text(
+                      'Your period and daily logs are saved on this phone. You can log and review them offline.',
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      'Synced to your account',
+                      style: Theme.of(context).textTheme.titleSmall,
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      offline
+                          ? 'You’re tracking without an account. If you sign in, you can choose whether to move these records to your account.'
+                          : 'When you’re online, MenoMate syncs your cycle and daily logs to your account. Local edits can be waiting to sync.',
                     ),
                   ],
                 ),
@@ -65,7 +66,7 @@ class PrivacyDataScreen extends ConsumerWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const Text(
-                        'MenoMate Care Personalization',
+                        'Shared with Care',
                         style: TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.w600,
