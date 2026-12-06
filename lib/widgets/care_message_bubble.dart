@@ -155,11 +155,6 @@ class CareMessageBubble extends StatelessWidget {
               _buildTherapyBanner(context, therapyProfile),
             ],
 
-            if (!isUser && insights.isNotEmpty) ...[
-              const SizedBox(height: 10),
-              _CareInsightsBlock(insights: insights),
-            ],
-
             // Action Chips
             if (actions.isNotEmpty) ...[
               const SizedBox(height: 12),
@@ -171,7 +166,7 @@ class CareMessageBubble extends StatelessWidget {
                       (action) => ActionChip(
                         label: Text(
                           action.label,
-                          style: const TextStyle(fontSize: 11),
+                          style: const TextStyle(fontSize: 12),
                         ),
                         backgroundColor: colorScheme.primary.withValues(
                           alpha: 0.1,
@@ -188,6 +183,11 @@ class CareMessageBubble extends StatelessWidget {
                     )
                     .toList(),
               ),
+            ],
+
+            if (!isUser && insights.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              _CareInsightsBlock(insights: insights),
             ],
 
             // Limitation footer (assistant messages only).
