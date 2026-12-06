@@ -299,13 +299,17 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.text('Wearable Controls & Safety'), findsOneWidget);
+        expect(find.text('Wearable controls'), findsOneWidget);
         expect(
-          find.textContaining(
-            'Actuator controls (heater and vibration) are disabled',
-          ),
+          find.textContaining('Controls are locked while the prototype'),
           findsOneWidget,
         );
+        for (final title in ['Heat', 'Vibration']) {
+          final row = tester.widget<ListTile>(
+            find.widgetWithText(ListTile, title),
+          );
+          expect(row.onTap, isNull);
+        }
       },
     );
   });
@@ -488,17 +492,15 @@ void main() {
         expect(find.text('Device identifier or MAC'), findsNothing);
         expect(find.text('Register Device to Account'), findsNothing);
         expect(
-          find.text(
-            'Capabilities: Reported by device upon verified connection',
-          ),
+          find.text('Connected. Waiting for the wearable to report its status.'),
           findsOneWidget,
         );
-        expect(
-          find.text(
-            'Session telemetry unavailable until device reports status.',
-          ),
-          findsOneWidget,
-        );
+        for (final title in ['Power', 'Heat', 'Vibration']) {
+          final row = tester.widget<ListTile>(
+            find.widgetWithText(ListTile, title),
+          );
+          expect(row.subtitle, isNull);
+        }
       },
     );
 
