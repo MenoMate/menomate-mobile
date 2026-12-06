@@ -273,7 +273,7 @@ class _LeadInsightCard extends ConsumerWidget {
       final lastStart = DateTime.parse(series.last.startDate);
       final end = DateUtils.addDaysToDate(lastStart, series.last.days);
       final range = (start: series.first.startDate, end: toIsoDate(end));
-      title = '${series.length} observed cycle lengths';
+      title = 'Time between periods';
       body =
           '${_comparisonRange(context, range)} · '
           '${series.map((e) => '${e.days}d').join(', ')} between recorded period starts.';
