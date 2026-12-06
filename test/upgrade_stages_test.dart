@@ -181,13 +181,17 @@ void main() {
   testWidgets('reminder settings reflect blocked and inexact delivery',
       (tester) async {
     SharedPreferences.setMockInitialValues({'notif_daily_enabled': true});
+    final db = AppDatabase.memory();
+    addTearDown(db.close);
     final scheduler = _FakeNotificationScheduler()
       ..permissionResult = false
       ..exactTiming = false;
     final service = _FixedTimeNotificationService(scheduler, DateTime.utc(2026, 11, 30));
     await tester.pumpWidget(ProviderScope(
       overrides: [
-        currentUserIdProvider.overrideWithValue(null),
+        currentUserIdProvider.overrideWithValue('user-a'),
+        appDatabaseProvider.overrideWithValue(db),
+        apiServiceProvider.overrideWithValue(_NoopApiService()),
         currentCycleProvider.overrideWith((ref) async => const NoData<CurrentCycleResponse?>()),
         notificationServiceProvider.overrideWithValue(service),
       ],

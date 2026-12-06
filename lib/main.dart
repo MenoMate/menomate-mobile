@@ -7,6 +7,7 @@ import 'core/env.dart';
 import 'core/router.dart';
 import 'core/theme.dart';
 import 'data/app_database.dart';
+import 'providers/account_data_provider.dart';
 import 'providers/cycle_provider.dart';
 import 'providers/data_providers.dart';
 import 'providers/notification_provider.dart';
@@ -28,8 +29,7 @@ Future<void> main() async {
   // development-only backend (localhost, loopback, or LAN). Fail with a
   // clear screen instead of issuing unusable requests. Debug builds are
   // exempt so local development against a loopback backend keeps working.
-  if ((kReleaseMode || kProfileMode) &&
-      Env.isDevelopmentEndpoint(Env.apiUrl)) {
+  if ((kReleaseMode || kProfileMode) && Env.isDevelopmentEndpoint(Env.apiUrl)) {
     runApp(const _InvalidReleaseConfigApp());
     return;
   }
@@ -48,6 +48,38 @@ Future<void> main() async {
   // is available on first frame. path_provider is used only inside here.
   final db = await AppDatabase.openFile('menomate.db');
 
+  await _startAfterDeviceCleanup(db);
+}
+
+Future<void> _startAfterDeviceCleanup(AppDatabase db) async {
+  try {
+    await resumeDeviceDataCleanup(db, Supabase.instance.client);
+  } catch (_) {
+    runApp(
+      MaterialApp(
+        theme: MenoMateTheme.sakuraTheme,
+        darkTheme: MenoMateTheme.starryNightTheme,
+        home: Scaffold(
+          body: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text('MenoMate couldn’t finish clearing device data.'),
+                  TextButton(
+                    onPressed: () => _startAfterDeviceCleanup(db),
+                    child: const Text('Retry cleanup'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    return;
+  }
   runApp(
     // Wrap the entire app in a ProviderScope to enable Riverpod
     ProviderScope(

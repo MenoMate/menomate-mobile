@@ -3,7 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'auth_provider.dart';
 
-const _kOfflineModeKey = 'menomate.offline_mode';
+const offlineModePreferenceKey = 'menomate.offline_mode';
 const _kAdoptionDeclinedPrefix = 'menomate.adoption_declined.';
 const _kIntroDismissedPrefix = 'menomate.intro_dismissed.';
 
@@ -27,7 +27,7 @@ class OfflineModeNotifier extends AsyncNotifier<bool> {
   Future<bool> build() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      return prefs.getBool(_kOfflineModeKey) ?? false;
+      return prefs.getBool(offlineModePreferenceKey) ?? false;
     } catch (_) {
       return false;
     }
@@ -37,7 +37,7 @@ class OfflineModeNotifier extends AsyncNotifier<bool> {
     state = AsyncData(value);
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setBool(_kOfflineModeKey, value);
+      await prefs.setBool(offlineModePreferenceKey, value);
     } catch (_) {
       // Persistence unavailable; in-memory state still applies.
     }

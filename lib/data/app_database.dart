@@ -693,6 +693,43 @@ class AppDatabase extends _$AppDatabase {
     });
   }
 
+  Iterable<(TableInfo<Table, DataClass>, GeneratedColumn<String>)>
+  get _trackingTables => [
+    (localProfiles, localProfiles.userId),
+    (localCycles, localCycles.userId),
+    (localDailyLogs, localDailyLogs.userId),
+    (localSymptoms, localSymptoms.userId),
+    (predictionCache, predictionCache.userId),
+    (localHealthContext, localHealthContext.userId),
+    (localConditions, localConditions.userId),
+    (localMedications, localMedications.userId),
+    (localFertilityObservations, localFertilityObservations.userId),
+    (localPregnancyContext, localPregnancyContext.userId),
+    (localAgingContext, localAgingContext.userId),
+  ];
+
+  /// Export the latest local rows, including edits that have not synced.
+  Future<Map<String, List<Map<String, dynamic>>>> exportTrackingRecords(
+    String userId,
+  ) => transaction(() async {
+    return {
+      for (final (table, owner) in _trackingTables)
+        table.actualTableName: [
+          for (final row in await (select(
+            table,
+          )..where((_) => owner.equals(userId))).get())
+            row.toJson(),
+        ],
+    };
+  });
+
+  /// Remove only this tracker's records. Separate offline tracks are retained.
+  Future<void> clearTrackingRecords(String userId) => transaction(() async {
+    for (final (table, owner) in _trackingTables) {
+      await (delete(table)..where((_) => owner.equals(userId))).go();
+    }
+  });
+
   /// Removes every user-scoped row. Called on sign-out so User B can never
   /// see User A's local records or cached prediction. Health context rows
   /// are user-scoped health data and are wiped exactly like everything else.

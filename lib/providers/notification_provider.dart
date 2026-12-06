@@ -7,6 +7,7 @@ import '../data/app_database.dart' show todayIso;
 import '../data/sync_policy.dart';
 import '../models/cycle.dart';
 import '../services/notification_service.dart';
+import 'auth_provider.dart';
 import 'cycle_provider.dart';
 import 'data_providers.dart';
 
@@ -203,7 +204,12 @@ class NotificationPrefsNotifier extends Notifier<NotificationPreferences> {
 
   Future<void> syncNow({bool? hasLoggedTodayOverride}) async {
     try {
+      if (ref.read(accountDataResetProvider)) return;
       final service = ref.read(notificationServiceProvider);
+      if (ref.read(currentUserIdProvider) == null) {
+        await service.cancelAll();
+        return;
+      }
       final cycleAsync = ref.read(currentCycleProvider);
       if (cycleAsync.isLoading && !cycleAsync.hasValue) {
         // Avoid cancelling/re-scheduling while cycle data is still hydrating at startup.
@@ -223,6 +229,7 @@ class NotificationPrefsNotifier extends Notifier<NotificationPreferences> {
       };
 
       final loggedToday = hasLoggedTodayOverride ?? await hasLoggedToday();
+      if (ref.read(accountDataResetProvider)) return;
 
       await service.syncSchedules(
         prefs: state,
