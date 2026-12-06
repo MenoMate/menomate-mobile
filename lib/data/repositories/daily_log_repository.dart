@@ -54,29 +54,47 @@ class DailyLogRepository {
     final cutoff = toIsoDate(
       DateTime(now.year, now.month, now.day - (days - 1)),
     );
+    return loadLocalLogsInRange(userId, start: cutoff);
+  }
+
+  /// Account-scoped local snapshot, including pending edits, with inclusive
+  /// date bounds. Reads parent and symptom rows in the same transaction.
+  Future<List<DailyLogResponse>> loadLocalLogsInRange(
+    String userId, {
+    required String start,
+    String? end,
+  }) => db.transaction(() async {
     final rows =
         await (db.select(db.localDailyLogs)
               ..where(
                 (t) =>
                     t.userId.equals(userId) &
-                    t.logDate.isBiggerOrEqualValue(cutoff),
+                    t.logDate.isBiggerOrEqualValue(start) &
+                    (end == null
+                        ? const Constant(true)
+                        : t.logDate.isSmallerOrEqualValue(end)),
               )
               ..orderBy([(t) => OrderingTerm.asc(t.logDate)]))
             .get();
-    if (rows.isEmpty) return const [];
+    if (rows.isEmpty) return const <DailyLogResponse>[];
     final symptoms =
         await (db.select(db.localSymptoms)..where(
               (t) =>
                   t.userId.equals(userId) &
-                  t.logDate.isBiggerOrEqualValue(cutoff),
+                  t.logDate.isBiggerOrEqualValue(start) &
+                  (end == null
+                      ? const Constant(true)
+                      : t.logDate.isSmallerOrEqualValue(end)),
             ))
             .get();
     final byDate = <String, List<LocalSymptom>>{};
-    for (final s in symptoms) {
-      byDate.putIfAbsent(s.logDate, () => []).add(s);
+    for (final symptom in symptoms) {
+      byDate.putIfAbsent(symptom.logDate, () => []).add(symptom);
     }
-    return [for (final r in rows) _assemble(r, byDate[r.logDate] ?? const [])];
-  }
+    return [
+      for (final row in rows) _assemble(row, byDate[row.logDate] ?? const []),
+    ];
+  });
 
   DailyLogResponse _assemble(LocalDailyLog row, List<LocalSymptom> symptoms) {
     return DailyLogResponse(
