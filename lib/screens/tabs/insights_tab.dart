@@ -2,9 +2,11 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart' show DateFormat;
 
 import '../../core/format.dart';
+import '../../data/app_database.dart' show toIsoDate;
 import '../../data/sync_policy.dart';
 import '../../models/daily_log.dart' show kLoggableSymptoms;
 import '../../providers/cycle_provider.dart';
@@ -50,6 +52,13 @@ class InsightsTab extends ConsumerWidget {
             fontWeight: FontWeight.bold,
           ),
         ),
+        actions: [
+          IconButton(
+            tooltip: 'Create report',
+            onPressed: () => context.push('/cycle-health-report'),
+            icon: const Icon(Icons.summarize_outlined),
+          ),
+        ],
       ),
       body: Center(
         child: ConstrainedBox(
@@ -196,6 +205,8 @@ class _LeadInsightCard extends ConsumerWidget {
     final p = patternAsync.value;
     final freqs = freqsAsync.value;
 
+    String? symptomToOpen;
+    ({String start, String end})? symptomWindow;
     final hasAnyHistory =
         cycles.isNotEmpty ||
         (p != null && (p.loggedDays > 0 || p.hasOlderLogs)) ||
@@ -251,11 +262,21 @@ class _LeadInsightCard extends ConsumerWidget {
           ? ' (avg severity ${top.avgSeverity!.toStringAsFixed(1)}/5)'
           : '';
       title = '${_symptomLabel(top.symptom)} logged on ${top.count} days';
-      body = 'Most frequent symptom in the last ${p.windowDays} days$sev.';
-    } else if (p != null && p.cycleLengthSeries.length >= 2) {
-      title = '${cycles.length} logged period starts';
+      symptomToOpen = top.symptom;
+      symptomWindow = p.logWindow;
+      final range = p.logWindow;
       body =
-          'Observed cycle lengths: ${p.cycleLengthSeries.map((e) => '${e.days}d').join(', ')}.';
+          '${top.count} of ${p.loggedDays} saved log days · '
+          '${_comparisonRange(context, range)}$sev.';
+    } else if (p != null && p.cycleLengthSeries.length >= 2) {
+      final series = p.cycleLengthSeries;
+      final lastStart = DateTime.parse(series.last.startDate);
+      final end = DateUtils.addDaysToDate(lastStart, series.last.days);
+      final range = (start: series.first.startDate, end: toIsoDate(end));
+      title = '${series.length} observed cycle lengths';
+      body =
+          '${_comparisonRange(context, range)} · '
+          '${series.map((e) => '${e.days}d').join(', ')} between recorded period starts.';
     } else {
       final loggedDays = p?.loggedDays;
       title = 'Tracking summary';
@@ -301,10 +322,73 @@ class _LeadInsightCard extends ConsumerWidget {
               height: 1.4,
             ),
           ),
+          if (symptomToOpen != null && symptomWindow != null)
+            TextButton(
+              onPressed: () =>
+                  _showSymptomEntries(context, symptomToOpen!, symptomWindow!),
+              child: const Text('View matching entries'),
+            ),
         ],
       ),
     );
   }
+}
+
+void _showSymptomEntries(
+  BuildContext context,
+  String symptom,
+  ({String start, String end}) range,
+) {
+  showModalBottomSheet<void>(
+    context: context,
+    showDragHandle: true,
+    isScrollControlled: true,
+    builder: (context) => Consumer(
+      builder: (context, ref, _) {
+        final state = ref.watch(localLogsInRangeProvider(range));
+        final dates = [
+          for (final log in (state.value ?? const []).reversed)
+            if (log.symptoms.any((entry) => entry.symptomType == symptom))
+              log.logDate,
+        ];
+        return SafeArea(
+          child: FractionallySizedBox(
+            heightFactor: 0.65,
+            child: ListView(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              children: [
+                Text(
+                  _symptomLabel(symptom),
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+                Text(_comparisonRange(context, range)),
+                if (state.isLoading)
+                  const Center(child: CircularProgressIndicator())
+                else if (state.hasError)
+                  const Text('Saved entries are unavailable.')
+                else if (dates.isEmpty)
+                  const Text('No matching saved entries in this period.')
+                else
+                  for (final date in dates)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(
+                        DateFormat.yMMMd().format(DateTime.parse(date)),
+                      ),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () {
+                        final router = GoRouter.of(context);
+                        Navigator.of(context).pop();
+                        router.push('/calendar/day?date=$date');
+                      },
+                    ),
+              ],
+            ),
+          ),
+        );
+      },
+    ),
+  );
 }
 
 String _comparisonRange(
@@ -526,6 +610,10 @@ class _SymptomPatternsCard extends ConsumerWidget {
                     color: colorScheme.onSurface,
                   ),
                 ),
+                if (pattern != null)
+                  Text(
+                    '${pattern.loggedDays} saved log days · ${_comparisonRange(context, pattern.logWindow)}',
+                  ),
                 const SizedBox(height: 12),
                 for (final entry in entries) ...[
                   Builder(
@@ -607,6 +695,17 @@ class _SymptomPatternsCard extends ConsumerWidget {
                                 ),
                               ),
                             ],
+                            if (pattern != null)
+                              TextButton(
+                                onPressed: () => _showSymptomEntries(
+                                  context,
+                                  entry.symptom,
+                                  pattern.logWindow,
+                                ),
+                                child: Text(
+                                  'View ${_symptomLabel(entry.symptom).toLowerCase()} entries',
+                                ),
+                              ),
                           ],
                         ),
                       );
