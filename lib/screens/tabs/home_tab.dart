@@ -122,8 +122,6 @@ class _HomeTabState extends ConsumerState<HomeTab> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const GuestAdoptionCard(),
-              const SymptomLoggerCard(),
-              const SizedBox(height: 12),
               // Current Cycle Overview Card
               cycleAsync.when(
                 data: (cycleState) {
@@ -556,6 +554,9 @@ class _HomeTabState extends ConsumerState<HomeTab> {
               ),
 
               const SizedBox(height: 20),
+
+              const SymptomLoggerCard(),
+              const SizedBox(height: 24),
 
               // Daily Insight: one glanceable section, matching the
               // sibling section headers below.
