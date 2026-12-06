@@ -2,8 +2,10 @@ import 'dart:convert';
 
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:menomate_mobile/core/theme.dart';
 import 'package:menomate_mobile/data/app_database.dart';
 import 'package:menomate_mobile/data/sync_policy.dart';
 import 'package:menomate_mobile/providers/account_data_provider.dart';
@@ -21,14 +23,18 @@ import 'offline_fake_api.dart';
 class _AccountApi extends FakeApiService {
   bool failDelete = false;
   int deleteRequests = 0;
+  int exportRequests = 0;
 
   @override
-  Future<Map<String, dynamic>> fetchAccountExport() async => {
-    'format_version': 1,
-    'records': {
-      'daily_logs': ['cloud records'],
-    },
-  };
+  Future<Map<String, dynamic>> fetchAccountExport() async {
+    exportRequests++;
+    return {
+      'format_version': 1,
+      'records': {
+        'daily_logs': ['cloud records'],
+      },
+    };
+  }
 
   @override
   Future<void> deleteAccount() async {
@@ -217,6 +223,84 @@ void main() {
     );
   });
 
+  testWidgets(
+    'export defaults to this phone and includes synced records only when chosen',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 760);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      const channel = MethodChannel('menomate/data_export');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final saved = <Map<String, dynamic>>[];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        expect(call.method, 'saveArchive');
+        saved.add(jsonDecode(call.arguments as String) as Map<String, dynamic>);
+        return true;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: MenoMateTheme.sakuraTheme,
+            builder: (context, child) => MediaQuery.withClampedTextScaling(
+              minScaleFactor: 1.6,
+              maxScaleFactor: 1.6,
+              child: child!,
+            ),
+            home: const PrivacyDataScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final action = find.text('Export your records');
+      await tester.scrollUntilVisible(action, 240);
+      await tester.tap(action);
+      await tester.pumpAndSettle();
+      final accountOption = find.text('Account and this phone');
+      await tester.ensureVisible(accountOption);
+      await tester.pumpAndSettle();
+      await tester.tap(accountOption.hitTestable());
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(TextButton, 'Cancel').hitTestable());
+      await tester.pumpAndSettle();
+      expect(saved, isEmpty);
+      expect(api.exportRequests, 0);
+
+      Future<void> save({required bool account}) async {
+        await tester.tap(action);
+        await tester.pumpAndSettle();
+        if (account) {
+          await tester.ensureVisible(accountOption);
+          await tester.pumpAndSettle();
+          await tester.tap(accountOption.hitTestable());
+          await tester.pumpAndSettle();
+        }
+        await tester.tap(
+          find.widgetWithText(FilledButton, 'Save JSON').hitTestable(),
+        );
+        await tester.runAsync(() async {
+          await tester.pumpAndSettle();
+        });
+        await tester.pumpAndSettle();
+      }
+
+      await save(account: false);
+      expect(saved.single['synced_account'], isNull);
+      expect(saved.single['on_device'], isNotNull);
+      expect(api.exportRequests, 0);
+      await save(account: true);
+      expect(saved.last['synced_account']['daily_logs'], ['cloud records']);
+      expect(api.exportRequests, 1);
+      expect(tester.takeException(), isNull);
+    },
+    variant: const TargetPlatformVariant({TargetPlatform.android}),
+  );
+
   testWidgets('account deletion stays disabled until DELETE is entered', (
     tester,
   ) async {
@@ -227,15 +311,27 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    final clear = find.text('Clear data from this phone');
+    await tester.scrollUntilVisible(clear, 250);
+    await tester.tap(clear);
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('Synced records will stay in your account'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(signedOut, isEmpty);
+
     final action = find.text('Delete account');
     await tester.scrollUntilVisible(action, 250);
     await tester.tap(action);
     await tester.pumpAndSettle();
-    final confirm = find.widgetWithText(TextButton, 'Delete permanently');
-    expect(tester.widget<TextButton>(confirm).onPressed, isNull);
+    final confirm = find.widgetWithText(FilledButton, 'Delete permanently');
+    expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
     await tester.enterText(find.byType(TextField), 'DELETE');
     await tester.pumpAndSettle();
-    expect(tester.widget<TextButton>(confirm).onPressed, isNotNull);
+    expect(tester.widget<FilledButton>(confirm).onPressed, isNotNull);
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
     expect(api.deleteRequests, 0);

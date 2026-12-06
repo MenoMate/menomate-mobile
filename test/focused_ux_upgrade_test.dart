@@ -349,7 +349,7 @@ void main() {
         expect(find.text('Reminders & notifications'), findsOneWidget);
         expect(find.text('Health conditions'), findsOneWidget);
         expect(find.text('Medications & treatments'), findsOneWidget);
-        expect(find.text('Care personalization & data'), findsOneWidget);
+        expect(find.text('Manage privacy and data'), findsOneWidget);
         expect(find.text('Pair Wearable Hardware'), findsNothing);
         expect(find.text('Register Device'), findsNothing);
       },
