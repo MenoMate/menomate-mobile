@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:menomate_mobile/content/cycle_health_report.dart';
+import 'package:menomate_mobile/core/theme.dart';
 import 'package:menomate_mobile/data/app_database.dart';
 import 'package:menomate_mobile/models/cycle.dart';
 import 'package:menomate_mobile/providers/data_providers.dart';
@@ -43,16 +44,18 @@ void main() {
   testWidgets(
     'previews local account records and shares only the reviewed text',
     (tester) async {
-      tester.view.physicalSize = const Size(800, 1200);
+      tester.view.physicalSize = const Size(360, 760);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
       final database = AppDatabase.memory();
       addTearDown(database.close);
       final today = todayIso();
+      final older = toIsoDate(DateUtils.addDaysToDate(DateTime.now(), -45));
       await tester.runAsync(() async {
         for (final (user, date, note) in [
           ('offline-user', today, 'A private note'),
+          ('offline-user', older, 'A note from 45 days ago'),
           ('offline-user', '2020-01-01', 'An older note'),
           ('other-user', today, 'Another account'),
         ]) {
@@ -99,7 +102,15 @@ void main() {
               FakeApiService()..offline = true,
             ),
           ],
-          child: const MaterialApp(home: CycleHealthReportScreen()),
+          child: MaterialApp(
+            theme: MenoMateTheme.starryNightTheme,
+            builder: (context, child) => MediaQuery.withClampedTextScaling(
+              minScaleFactor: 1.6,
+              maxScaleFactor: 1.6,
+              child: child!,
+            ),
+            home: const CycleHealthReportScreen(),
+          ),
         ),
       );
       Future<String> preview() async {
@@ -119,6 +130,7 @@ void main() {
         ),
       );
       expect(first, isNot(contains('A private note')));
+      expect(first, isNot(contains(older)));
       expect(first, isNot(contains('2020-01-01')));
       expect(first, isNot(contains('Current estimate')));
       expect(first, isNot(contains('Current saved medication list')));
@@ -127,17 +139,29 @@ void main() {
       await tester.pumpAndSettle();
       expect(shared, [first]);
 
-      await tester.tap(find.text('Edit report'));
+      await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Include daily notes'));
-      await tester.tap(find.text('Include next-period estimate'));
+      expect(find.text('Preview report'), findsOneWidget);
+      await tester.tap(find.text('Last 90 days'));
       await tester.pumpAndSettle();
+      for (final label in [
+        'Include daily notes',
+        'Include next-period estimate',
+      ]) {
+        final option = find.text(label);
+        await tester.ensureVisible(option);
+        await tester.pumpAndSettle();
+        await tester.tap(option);
+        await tester.pumpAndSettle();
+      }
       final withNotes = await preview();
       expect(withNotes, contains('A private note'));
+      expect(withNotes, contains('A note from 45 days ago'));
       expect(withNotes, contains('Current estimate'));
       expect(withNotes, isNot(contains('An older note')));
       expect(withNotes, isNot(contains('Another account')));
       expect(shared, [first]);
+      expect(tester.takeException(), isNull);
     },
     variant: const TargetPlatformVariant({TargetPlatform.android}),
   );

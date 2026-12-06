@@ -72,12 +72,17 @@ String buildCycleHealthReport({
       if (log.dailyImpact case final impact?) 'Daily impact: ${impact.label}',
       if (log.symptoms.isNotEmpty)
         'Symptoms: ${log.symptoms.map((item) => labels[item.symptomType] ?? item.symptomType.replaceAll('_', ' ')).join(', ')}',
-      if (includeNotes && notes != null && notes.trim().isNotEmpty)
-        'Notes: ${notes.trim()}',
     ];
-    text.writeln(
-      '${log.logDate} • ${values.isEmpty ? 'No report fields logged' : values.join(' · ')}',
-    );
+    final hasNotes = includeNotes && notes != null && notes.trim().isNotEmpty;
+    text
+      ..writeln()
+      ..writeln(log.logDate);
+    if (values.isNotEmpty || !hasNotes) {
+      text.writeln(
+        values.isEmpty ? 'No report fields logged' : values.join(' · '),
+      );
+    }
+    if (hasNotes) text.writeln('Notes: ${notes.trim()}');
   }
 
   if (medications != null) {

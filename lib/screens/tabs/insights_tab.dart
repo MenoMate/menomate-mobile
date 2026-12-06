@@ -53,10 +53,13 @@ class InsightsTab extends ConsumerWidget {
           ),
         ),
         actions: [
-          IconButton(
-            tooltip: 'Create report',
-            onPressed: () => context.push('/cycle-health-report'),
-            icon: const Icon(Icons.summarize_outlined),
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: TextButton.icon(
+              onPressed: () => context.push('/cycle-health-report'),
+              icon: const Icon(Icons.summarize_outlined),
+              label: const Text('Report'),
+            ),
           ),
         ],
       ),
