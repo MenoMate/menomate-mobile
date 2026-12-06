@@ -23,6 +23,7 @@ class NotificationPrefsNotifier extends Notifier<NotificationPreferences> {
   static const _kPeriodLeadDays = 'notif_period_lead_days';
   static const _kPeriodHour = 'notif_period_hour';
   static const _kPeriodMinute = 'notif_period_minute';
+  static const _kDiscreetReminders = 'notif_discreet_reminders';
   static const _kPeriodMode = 'notif_period_mode';
 
   bool _initialized = false;
@@ -54,6 +55,7 @@ class NotificationPrefsNotifier extends Notifier<NotificationPreferences> {
     try {
       final prefs = await SharedPreferences.getInstance();
       final loaded = NotificationPreferences(
+        discreetReminders: prefs.getBool(_kDiscreetReminders) ?? true,
         dailyCheckInEnabled: prefs.getBool(_kDailyEnabled) ?? false,
         dailyHour: prefs.getInt(_kDailyHour) ?? 20,
         dailyMinute: prefs.getInt(_kDailyMinute) ?? 0,
@@ -89,6 +91,7 @@ class NotificationPrefsNotifier extends Notifier<NotificationPreferences> {
   Future<void> _persist(NotificationPreferences next) async {
     state = next;
     final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_kDiscreetReminders, next.discreetReminders);
     await prefs.setBool(_kDailyEnabled, next.dailyCheckInEnabled);
     await prefs.setInt(_kDailyHour, next.dailyHour);
     await prefs.setInt(_kDailyMinute, next.dailyMinute);
@@ -117,6 +120,11 @@ class NotificationPrefsNotifier extends Notifier<NotificationPreferences> {
       state = state.copyWith(permissionDenied: false);
     }
     return true;
+  }
+
+  Future<void> setDiscreetReminders(bool enabled) async {
+    await _persist(state.copyWith(discreetReminders: enabled));
+    await syncNow();
   }
 
   Future<void> setDailyCheckInEnabled(bool enabled) async {
@@ -202,7 +210,8 @@ class NotificationPrefsNotifier extends Notifier<NotificationPreferences> {
         return;
       }
       final cycleState = cycleAsync.value;
-      final isStale = _periodStartObsolete ||
+      final isStale =
+          _periodStartObsolete ||
           cycleState is PendingSync ||
           cycleState is ConflictState;
       final CurrentCycleResponse? cycle = switch (cycleState) {
