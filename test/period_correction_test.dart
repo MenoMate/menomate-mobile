@@ -1,8 +1,10 @@
 import 'dart:async';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:menomate_mobile/core/theme.dart';
 import 'package:menomate_mobile/data/app_database.dart';
 import 'package:menomate_mobile/data/repositories/cycle_repository.dart';
 import 'package:menomate_mobile/data/sync_policy.dart';
@@ -58,12 +60,16 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.textContaining('Period ongoing'), findsOneWidget);
-    await tester.tap(find.byTooltip('Period options'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Edit dates'));
-    await tester.pumpAndSettle();
     expect(find.text('Ongoing'), findsOneWidget);
+    await tester.tap(find.text('Ongoing'));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.text('Ongoing'),
+      ),
+      findsOneWidget,
+    );
     expect(find.text('Clear end date'), findsNothing);
     await tester.tap(find.text('End date'));
     await tester.pumpAndSettle();
@@ -87,7 +93,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Period ongoing'), findsOneWidget);
+    expect(find.text('Ongoing'), findsOneWidget);
     await tester.tap(find.byTooltip('Period options'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Remove'));
@@ -96,6 +102,80 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('No periods recorded yet.'), findsOneWidget);
   });
+
+  for (final dark in [false, true]) {
+    testWidgets(
+      'period history fits a narrow screen in ${dark ? 'Starry Night' : 'Sakura'}',
+      (tester) async {
+        tester.view.physicalSize = const Size(320, 640);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final db = AppDatabase.memory();
+        addTearDown(db.close);
+        final today = DateTime.now();
+        final pastYear = today.year - 1;
+        await db
+            .into(db.localCycles)
+            .insert(
+              LocalCyclesCompanion.insert(
+                localId: 'current',
+                userId: kOfflineUserId,
+                periodStart: todayIso(),
+                periodEnd: Value(todayIso()),
+              ),
+            );
+        await db
+            .into(db.localCycles)
+            .insert(
+              LocalCyclesCompanion.insert(
+                localId: 'past',
+                userId: kOfflineUserId,
+                periodStart: '$pastYear-11-17',
+                periodEnd: Value('$pastYear-11-22'),
+              ),
+            );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              appDatabaseProvider.overrideWithValue(db),
+              apiServiceProvider.overrideWithValue(FakeApiService()),
+              currentUserIdProvider.overrideWithValue(kOfflineUserId),
+              isOfflineTrackingProvider.overrideWithValue(true),
+            ],
+            child: MaterialApp(
+              theme: dark
+                  ? MenoMateTheme.starryNightTheme
+                  : MenoMateTheme.sakuraTheme,
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(context)
+                    .copyWith(textScaler: TextScaler.linear(1.6)),
+                child: child!,
+              ),
+              home: const PeriodHistoryScreen(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Current cycle'), findsOneWidget);
+        expect(find.text('Bleeding ended'), findsOneWidget);
+        expect(find.text('$pastYear'), findsOneWidget);
+        expect(find.text('17–22 Nov'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        await tester.tap(find.text('Bleeding ended'));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.text('Clear end date'));
+        await tester.tap(find.text('Clear end date'));
+        await tester.pumpAndSettle();
+        expect(find.text('Ongoing'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
 
   test(
     'removing a guest period keeps other recorded periods and daily logs',

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import '../core/theme.dart';
 import '../data/app_database.dart' show toIsoDate;
 import '../data/sync_policy.dart';
 import '../models/cycle.dart';
@@ -39,7 +40,9 @@ class _PeriodHistoryScreenState extends ConsumerState<PeriodHistoryScreen> {
           scrollable: true,
           title: const Text('Remove this period?'),
           content: Text(
-            'Remove the period starting ${date(cycle.periodStart)}? If this is the latest start, the cycle day and forecast will use your previous recorded start again. Daily Wellness logs stay saved.',
+            'This removes the period that started ${date(cycle.periodStart)}. '
+            '${isCurrent ? 'Your cycle day and forecast will be recalculated. ' : ''}'
+            'Your Daily Wellness logs stay saved.',
           ),
           actions: [
             TextButton(
@@ -48,6 +51,10 @@ class _PeriodHistoryScreenState extends ConsumerState<PeriodHistoryScreen> {
             ),
             FilledButton(
               onPressed: () => Navigator.pop(context, true),
+              style: FilledButton.styleFrom(
+                backgroundColor: Theme.of(context).colorScheme.error,
+                foregroundColor: Theme.of(context).colorScheme.onError,
+              ),
               child: const Text('Remove period'),
             ),
           ],
@@ -102,7 +109,19 @@ class _PeriodHistoryScreenState extends ConsumerState<PeriodHistoryScreen> {
     final cycles = ref.watch(cycleListProvider);
     final records = cycles.value?.dataOrNull ?? const <CycleResponse>[];
     final current = ref.watch(currentCycleProvider).value?.dataOrNull;
-    final date = DateFormat.yMMMd();
+    final currentStart = current?.currentCycleDay == null
+        ? null
+        : current?.latestPeriodStart;
+    CycleResponse? currentPeriod;
+    final pastByYear = <int, List<CycleResponse>>{};
+    for (final cycle in records) {
+      if (DateUtils.isSameDay(currentStart, cycle.periodStart)) {
+        currentPeriod = cycle;
+      } else {
+        pastByYear.putIfAbsent(cycle.periodStart.year, () => []).add(cycle);
+      }
+    }
+    final theme = Theme.of(context);
     return Scaffold(
       appBar: AppBar(title: const Text('Period history')),
       body: RefreshIndicator(
@@ -120,55 +139,125 @@ class _PeriodHistoryScreenState extends ConsumerState<PeriodHistoryScreen> {
                 const Text('Could not load period history. Pull to refresh.')
               else
                 const Text('No periods recorded yet.'),
-            for (final cycle in records)
-              _periodTile(cycle, current?.latestPeriodStart, date),
+            if (currentPeriod != null) ...[
+              _sectionHeading('Current cycle'),
+              Card(
+                margin: const EdgeInsets.only(bottom: 24),
+                color: theme.brightness == Brightness.dark
+                    ? MenoMateTheme.starrySurfaceRose
+                    : theme.colorScheme.surface,
+                child: _periodTile(currentPeriod, isCurrent: true),
+              ),
+            ],
+            for (final group in pastByYear.entries) ...[
+              _sectionHeading(DateFormat.y().format(DateTime(group.key))),
+              Card(
+                margin: const EdgeInsets.only(bottom: 20),
+                child: Column(
+                  children: [
+                    for (var i = 0; i < group.value.length; i++) ...[
+                      if (i > 0)
+                        Divider(
+                          height: 1,
+                          indent: 16,
+                          endIndent: 16,
+                          color: theme.colorScheme.outline,
+                        ),
+                      _periodTile(group.value[i], isCurrent: false),
+                    ],
+                  ],
+                ),
+              ),
+            ],
           ],
         ),
       ),
     );
   }
 
-  Widget _periodTile(
-    CycleResponse cycle,
-    DateTime? currentStart,
-    DateFormat date,
-  ) {
-    final isCurrent = DateUtils.isSameDay(currentStart, cycle.periodStart);
-    final labels = [
-      if (isCurrent) 'Current cycle started here',
-      if (cycle.periodEnd == null)
-        isCurrent ? 'Period ongoing' : 'No end date recorded',
-    ];
+  Widget _sectionHeading(String label) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Card(
-        margin: EdgeInsets.zero,
-        child: ListTile(
-          title: Text(
-            cycle.periodEnd == null
-                ? date.format(cycle.periodStart)
-                : '${date.format(cycle.periodStart)} – ${date.format(cycle.periodEnd!)}',
-          ),
-          subtitle: labels.isEmpty ? null : Text(labels.join('\n')),
-          trailing: PopupMenuButton<_PeriodAction>(
-            tooltip: 'Period options',
-            enabled: !_saving,
-            onSelected: (action) => _correct(
-              cycle,
-              remove: action == _PeriodAction.remove,
-              isCurrent: isCurrent,
-            ),
-            itemBuilder: (context) => const [
-              PopupMenuItem(
-                value: _PeriodAction.edit,
-                child: Text('Edit dates'),
-              ),
-              PopupMenuItem(value: _PeriodAction.remove, child: Text('Remove')),
-            ],
-          ),
-        ),
+      padding: const EdgeInsets.only(left: 4, bottom: 8),
+      child: Semantics(
+        header: true,
+        child: Text(label, style: Theme.of(context).textTheme.titleMedium),
       ),
     );
+  }
+
+  Widget _periodTile(CycleResponse cycle, {required bool isCurrent}) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final end = cycle.periodEnd;
+    final status = end == null
+        ? (isCurrent ? 'Ongoing' : 'No end date recorded')
+        : (isCurrent ? 'Bleeding ended' : null);
+    return ListTile(
+      contentPadding: const EdgeInsets.only(left: 16, right: 8),
+      onTap: _saving
+          ? null
+          : () => _correct(cycle, remove: false, isCurrent: isCurrent),
+      leading: isCurrent
+          ? CircleAvatar(
+              backgroundColor: colors.primaryContainer,
+              foregroundColor: colors.onPrimaryContainer,
+              child: const Icon(Icons.water_drop_outlined, size: 20),
+            )
+          : null,
+      title: Text(
+        _dateRange(cycle, includeYear: isCurrent),
+        style: theme.textTheme.titleMedium,
+      ),
+      subtitle: status == null
+          ? null
+          : Text(
+              status,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: colors.secondary,
+              ),
+            ),
+      trailing: PopupMenuButton<_PeriodAction>(
+        tooltip: 'Period options',
+        enabled: !_saving,
+        onSelected: (action) => _correct(
+          cycle,
+          remove: action == _PeriodAction.remove,
+          isCurrent: isCurrent,
+        ),
+        itemBuilder: (context) => [
+          PopupMenuItem(
+            value: _PeriodAction.edit,
+            child: Text(
+              'Edit dates',
+              style: TextStyle(color: MenoMateTheme.interactionColor(isDark)),
+            ),
+          ),
+          PopupMenuItem(
+            value: _PeriodAction.remove,
+            child: Text('Remove', style: TextStyle(color: colors.error)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _dateRange(CycleResponse cycle, {required bool includeYear}) {
+    final start = cycle.periodStart;
+    final end = cycle.periodEnd;
+    final short = DateFormat('d MMM');
+    final full = DateFormat('d MMM y');
+    if (end == null || DateUtils.isSameDay(start, end)) {
+      return (includeYear ? full : short).format(start);
+    }
+    if (start.year != end.year) {
+      return '${full.format(start)} – ${full.format(end)}';
+    }
+    final first = start.month == end.month
+        ? DateFormat.d().format(start)
+        : short.format(start);
+    final last = (includeYear ? full : short).format(end);
+    return start.month == end.month ? '$first–$last' : '$first – $last';
   }
 }
 
