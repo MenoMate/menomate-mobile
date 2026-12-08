@@ -2,6 +2,7 @@ import '../../core/format.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 import '../../data/sync_policy.dart';
@@ -122,6 +123,11 @@ class _HomeTabState extends ConsumerState<HomeTab> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const GuestAdoptionCard(),
+              TextButton.icon(
+                icon: const Icon(Icons.history_rounded),
+                label: const Text('Period history'),
+                onPressed: () => context.push('/period-history'),
+              ),
               // Current Cycle Overview Card
               cycleAsync.when(
                 data: (cycleState) {

@@ -30,6 +30,25 @@ class CycleRepository {
 
   CycleRepository(this.db, this.api);
 
+  final _correctionVersions = <String, int>{};
+  final _writeQueue = <String, Future<void>>{};
+
+  int _version(String userId) => _correctionVersions[userId] ?? 0;
+
+  Future<T> _serializeWrite<T>(String userId, Future<T> Function() operation) {
+    final result = (_writeQueue[userId] ?? Future<void>.value()).then(
+      (_) => operation(),
+    );
+    final tail = result.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace _) {},
+    );
+    _writeQueue[userId] = tail;
+    return result.whenComplete(() {
+      if (identical(_writeQueue[userId], tail)) _writeQueue.remove(userId);
+    });
+  }
+
   // ---------------------------------------------------------- reads
 
   Future<List<LocalCycle>> _localRows(String userId) {
@@ -153,9 +172,11 @@ class CycleRepository {
     // Display-only date arithmetic: Day N from the locally stored start.
     // Never used for prediction, phase, confidence, or predicted dates.
     final cycleDay = isoDayDifference(active.periodStart, today) + 1;
-    final phaseMatchesToday = cache?.phaseCycleStart == active.periodStart &&
+    final phaseMatchesToday =
+        cache?.phaseCycleStart == active.periodStart &&
         cache?.phaseCycleDay == cycleDay &&
-        !_hasPending(rows) && !_hasConflict(rows);
+        !_hasPending(rows) &&
+        !_hasConflict(rows);
     // Offline countdown: derive from cached predictedNextPeriod relative to
     // today so it never freezes on a stale fixed daysUntilNextPeriod.
     int? daysUntil = cache?.daysUntilNextPeriod;
@@ -261,9 +282,11 @@ class CycleRepository {
   /// silently discarded. New server rows are inserted as synced.
   Future<void> _mergeServerCycles(
     String userId,
-    List<CycleResponse> server,
-  ) async {
+    List<CycleResponse> server, {
+    int? version,
+  }) async {
     await db.transaction(() async {
+      if (version != null && version != _version(userId)) return;
       // Check edit state while holding the same transaction as the merge.
       final rows = await _localRows(userId);
       for (final s in server) {
@@ -321,17 +344,21 @@ class CycleRepository {
   /// Persists exactly the 7 approved server-computed prediction fields.
   Future<void> _storePredictionCache(
     String userId,
-    CurrentCycleResponse current,
-  ) async {
+    CurrentCycleResponse current, {
+    required int version,
+  }) => db.transaction(() async {
+    if (version != _version(userId)) return;
     await db
         .into(db.predictionCache)
         .insertOnConflictUpdate(
           PredictionCacheCompanion.insert(
             userId: userId,
             phase: Value(current.phase),
-            phaseCycleStart: Value(current.latestPeriodStart == null
-                ? null
-                : toIsoDate(current.latestPeriodStart!)),
+            phaseCycleStart: Value(
+              current.latestPeriodStart == null
+                  ? null
+                  : toIsoDate(current.latestPeriodStart!),
+            ),
             phaseCycleDay: Value(current.currentCycleDay),
             predictedNextPeriod: Value(
               current.predictedNextPeriod == null
@@ -347,11 +374,12 @@ class CycleRepository {
             fetchedAt: Value(DateTime.now()),
           ),
         );
-  }
+  });
 
   /// Pulls server cycles + current prediction into local storage.
   /// Returns false when remote was unreachable (local data untouched).
   Future<bool> _refreshFromRemote(String userId) async {
+    final version = _version(userId);
     try {
       final results = await Future.wait([
         api.fetchCycles(),
@@ -359,8 +387,8 @@ class CycleRepository {
       ]);
       final serverCycles = results[0] as List<CycleResponse>;
       final current = results[1] as CurrentCycleResponse;
-      await _mergeServerCycles(userId, serverCycles);
-      await _storePredictionCache(userId, current);
+      await _mergeServerCycles(userId, serverCycles, version: version);
+      await _storePredictionCache(userId, current, version: version);
       return true;
     } on ApiError {
       return false;
@@ -422,16 +450,21 @@ class CycleRepository {
   }
 
   Future<DataState<CurrentCycleResponse?>> loadCurrent(String userId) async {
+    final version = _version(userId);
     final rows = await _localRows(userId);
     final cache = await _cache(userId);
     if (rows.isEmpty && cache == null) {
       try {
         final current = await api.fetchCurrentCycle();
-        await _storePredictionCache(userId, current);
+        await _storePredictionCache(userId, current, version: version);
         final freshRows = await _localRows(userId);
         if (current.hasData && freshRows.isEmpty) {
           try {
-            await _mergeServerCycles(userId, await api.fetchCycles());
+            await _mergeServerCycles(
+              userId,
+              await api.fetchCycles(),
+              version: version,
+            );
           } on ApiError {
             // Prediction cached; cycle rows retry on next load.
           }
@@ -470,20 +503,21 @@ class CycleRepository {
   }
 
   Future<DataState<HistorySummaryResponse>> loadHistory(String userId) async {
+    final version = _version(userId);
     var rows = await _localRows(userId);
     var cache = await _cache(userId);
     if (rows.isEmpty && cache == null) {
       try {
         final serverCycles = await api.fetchCycles();
-        await _mergeServerCycles(userId, serverCycles);
+        await _mergeServerCycles(userId, serverCycles, version: version);
         final history = await api.fetchCycleHistory();
         rows = await _localRows(userId);
         final current = await api.fetchCurrentCycle();
-        await _storePredictionCache(userId, current);
+        await _storePredictionCache(userId, current, version: version);
         // History averages ride on the shared cache row.
         if (history.averageCycleLength != null ||
             history.averagePeriodLength != null) {
-          await _storeHistoryAverages(userId, history);
+          await _storeHistoryAverages(userId, history, version: version);
         }
         return Fresh(_assembleHistory(rows));
       } on NetworkUnavailable catch (e) {
@@ -516,22 +550,31 @@ class CycleRepository {
 
   Future<void> _storeHistoryAverages(
     String userId,
-    HistorySummaryResponse history,
-  ) async {
-    await db.into(db.predictionCache).insertOnConflictUpdate(
-      PredictionCacheCompanion.insert(
-        userId: userId,
-        averageCycleLength: Value(history.averageCycleLength),
-        averagePeriodLength: Value(history.averagePeriodLength),
-      ),
-    );
-  }
+    HistorySummaryResponse history, {
+    required int version,
+  }) => db.transaction(() async {
+    if (version != _version(userId)) return;
+    await db
+        .into(db.predictionCache)
+        .insertOnConflictUpdate(
+          PredictionCacheCompanion.insert(
+            userId: userId,
+            averageCycleLength: Value(history.averageCycleLength),
+            averagePeriodLength: Value(history.averagePeriodLength),
+          ),
+        );
+  });
 
   Future<DataState<List<CycleResponse>>> loadCycles(String userId) async {
+    final version = _version(userId);
     var rows = await _localRows(userId);
     if (rows.isEmpty) {
       try {
-        await _mergeServerCycles(userId, await api.fetchCycles());
+        await _mergeServerCycles(
+          userId,
+          await api.fetchCycles(),
+          version: version,
+        );
         rows = await _localRows(userId);
         if (rows.isEmpty) return const NoData();
         return Fresh(_toCycleList(rows));
@@ -547,7 +590,11 @@ class CycleRepository {
     }
     var ok = true;
     try {
-      await _mergeServerCycles(userId, await api.fetchCycles());
+      await _mergeServerCycles(
+        userId,
+        await api.fetchCycles(),
+        version: version,
+      );
     } on ApiError {
       ok = false;
     }
@@ -568,6 +615,96 @@ class CycleRepository {
   }
 
   // -------------------------------------------------- writes
+
+  /// Correct an exact stored period, without touching its daily logs.
+  /// Synced records require a confirmed server write before the local copy
+  /// changes. Guest records are corrected entirely on-device.
+  Future<void> correctPeriod(
+    String userId,
+    int id, {
+    required bool localOnly,
+    required bool remove,
+    String? start,
+    String? end,
+  }) => _serializeWrite(userId, () async {
+    final rows = await _localRows(userId);
+    final row = rows
+        .where((r) => id < 0 ? r.id == -id : r.serverId == id)
+        .firstOrNull;
+    if (row == null) {
+      throw const Conflict('This period is no longer available.');
+    }
+    final newStart = start ?? row.periodStart;
+    final newEnd = end ?? row.periodEnd;
+    if (!remove) {
+      final today = todayIso();
+      if (newStart.compareTo(today) > 0 ||
+          (newEnd != null &&
+              (newEnd.compareTo(newStart) < 0 ||
+                  newEnd.compareTo(today) > 0 ||
+                  isoDayDifference(newStart, newEnd) > 30))) {
+        throw const ValidationError('Check the start and end dates.');
+      }
+      final overlaps = rows.any(
+        (other) =>
+            other.id != row.id &&
+            other.periodStart.compareTo(newEnd ?? today) <= 0 &&
+            (other.periodEnd ?? today).compareTo(newStart) >= 0,
+      );
+      if (overlaps) throw const Conflict('These dates overlap another period.');
+    }
+
+    CycleResponse? updated;
+    if (!localOnly) {
+      // A locally pending create may already have reached the server.
+      final serverId =
+          row.serverId ??
+          (await api.fetchCycles())
+              .where(
+                (cycle) =>
+                    cycle.userId == userId &&
+                    toIsoDate(cycle.periodStart) == row.periodStart,
+              )
+              .firstOrNull
+              ?.id;
+      if (remove) {
+        if (serverId != null) await api.deleteCycle(serverId);
+      } else {
+        if (serverId == null) {
+          throw const Conflict('Sync this period before editing its dates.');
+        }
+        updated = await api.patchCycle(
+          serverId,
+          periodStart: newStart,
+          periodEnd: newEnd,
+        );
+      }
+    }
+
+    await db.transaction(() async {
+      _correctionVersions[userId] = _version(userId) + 1;
+      if (remove) {
+        await (db.delete(
+          db.localCycles,
+        )..where((t) => t.id.equals(row.id))).go();
+      } else {
+        await (db.update(
+          db.localCycles,
+        )..where((t) => t.id.equals(row.id))).write(
+          LocalCyclesCompanion(
+            periodStart: Value(newStart),
+            periodEnd: Value(newEnd),
+            serverId: Value(updated?.id ?? row.serverId),
+            syncState: Value(localOnly ? row.syncState : SyncState.synced),
+            updatedAt: Value(DateTime.now()),
+          ),
+        );
+      }
+      await (db.delete(
+        db.predictionCache,
+      )..where((t) => t.userId.equals(userId))).go();
+    });
+  });
 
   /// Records the onboarding first period locally as a synced row, matched
   /// by server id then by start date — never duplicated. Same storage as
@@ -722,8 +859,9 @@ class CycleRepository {
       }
       // No local ongoing row: fall back to the server end endpoint once.
       try {
+        final version = _version(userId);
         final ended = await api.endOngoingCycle(isoDate);
-        await _mergeServerCycles(userId, [ended]);
+        await _mergeServerCycles(userId, [ended], version: version);
       } on ApiError catch (e) {
         if (e is NetworkUnavailable || e is ServerError) {
           final r = await _localRows(userId);
@@ -776,7 +914,10 @@ class CycleRepository {
 
   /// Pushes pending rows oldest-first. Continues past 400/409 conflicts;
   /// stops the pass on network/5xx/auth failures.
-  Future<void> syncPending(String userId) async {
+  Future<void> syncPending(String userId) =>
+      _serializeWrite(userId, () => _syncPending(userId));
+
+  Future<void> _syncPending(String userId) async {
     final pending =
         await (db.select(db.localCycles)
               ..where(
@@ -846,10 +987,15 @@ class CycleRepository {
   /// no-op and the locally stored factual state stands. Performs NO local
   /// prediction calculation.
   Future<void> _refreshPredictionAfterPush(String userId) async {
+    final version = _version(userId);
     final rows = await _localRows(userId);
     if (rows.any((r) => r.syncState != SyncState.synced)) return;
     try {
-      await _storePredictionCache(userId, await api.fetchCurrentCycle());
+      await _storePredictionCache(
+        userId,
+        await api.fetchCurrentCycle(),
+        version: version,
+      );
     } on ApiError {
       // Keep the existing cache; it retries on the next load.
     }

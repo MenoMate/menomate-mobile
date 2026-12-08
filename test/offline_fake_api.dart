@@ -186,6 +186,12 @@ class FakeApiService extends ApiService {
   }
 
   @override
+  Future<void> deleteCycle(int id) async {
+    _guard();
+    serverCycles.removeWhere((cycle) => cycle.id == id);
+  }
+
+  @override
   Future<CycleResponse> patchCycle(
     int serverId, {
     String? periodStart,

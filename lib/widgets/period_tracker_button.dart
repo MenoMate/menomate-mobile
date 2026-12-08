@@ -18,12 +18,14 @@ class PeriodTrackerButton extends ConsumerStatefulWidget {
 
   /// Runs when a period start is saved, including a pending local save.
   final VoidCallback? onStartSaved;
+  final bool startAlreadyConfirmed;
 
   const PeriodTrackerButton({
     super.key,
     required this.isOngoing,
     this.ongoingStart,
     this.onStartSaved,
+    this.startAlreadyConfirmed = false,
   });
 
   @override
@@ -36,13 +38,36 @@ class _PeriodTrackerButtonState extends ConsumerState<PeriodTrackerButton> {
 
   Future<void> _togglePeriod() async {
     if (!widget.isOngoing) {
-      await _submitStart();
+      final today = DateTime.now();
+      if (!widget.startAlreadyConfirmed) {
+        final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('Start a new period?'),
+            content: Text(
+              'Record ${DateFormat.yMMMd().format(today)} as the first day?',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Confirm start'),
+              ),
+            ],
+          ),
+        );
+        if (!mounted || confirmed != true) return;
+      }
+      await _submitStart(toIsoDate(today));
       return;
     }
     await _submitEnd(toIsoDate(DateTime.now()), isToday: true);
   }
 
-  Future<void> _submitStart() async {
+  Future<void> _submitStart(String isoDate) async {
     setState(() {
       _isLoading = true;
     });
@@ -64,7 +89,7 @@ class _PeriodTrackerButtonState extends ConsumerState<PeriodTrackerButton> {
       final repo = ref.read(cycleRepositoryProvider);
       final result = await repo.startPeriod(
         userId,
-        toIsoDate(DateTime.now()),
+        isoDate,
         localOnly: offline,
       );
 
@@ -238,10 +263,12 @@ class _PeriodTrackerButtonState extends ConsumerState<PeriodTrackerButton> {
                     style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
                   ),
                   style: ElevatedButton.styleFrom(
-                    backgroundColor:
-                        Theme.of(context).colorScheme.primaryContainer,
-                    foregroundColor:
-                        Theme.of(context).colorScheme.onPrimaryContainer,
+                    backgroundColor: Theme.of(context)
+                        .colorScheme
+                        .primaryContainer,
+                    foregroundColor: Theme.of(context)
+                        .colorScheme
+                        .onPrimaryContainer,
                     padding: const EdgeInsets.symmetric(
                       horizontal: 20,
                       vertical: 14,
@@ -277,9 +304,7 @@ class _PeriodTrackerButtonState extends ConsumerState<PeriodTrackerButton> {
                   ),
                   style: OutlinedButton.styleFrom(
                     side: BorderSide(
-                      color: Theme.of(context)
-                          .colorScheme
-                          .primary
+                      color: Theme.of(context).colorScheme.primary
                           .withValues(alpha: 0.65),
                     ),
                     padding: const EdgeInsets.symmetric(

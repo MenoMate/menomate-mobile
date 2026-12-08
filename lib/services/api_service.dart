@@ -245,6 +245,21 @@ class ApiService {
     }
   }
 
+  Future<void> deleteCycle(int id) async {
+    try {
+      await _dio.delete<void>('/api/v1/cycles/$id');
+    } on DioException catch (error) {
+      // A retry after a lost response can find the period already gone.
+      final response = error.response;
+      final body = response?.data;
+      if (response?.statusCode != 404 ||
+          body is! Map ||
+          body['detail'] != 'Cycle period not found') {
+        throw mapDioException(error);
+      }
+    }
+  }
+
   Future<CycleResponse> patchCycle(
     int serverId, {
     String? periodStart,

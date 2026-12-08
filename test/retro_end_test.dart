@@ -315,5 +315,12 @@ void main() {
 
     expect(find.text('Forgot to log when it ended?'), findsNothing);
     expect(find.text('Log Period Started Today'), findsOneWidget);
+    await tester.tap(find.text('Log Period Started Today'));
+    await tester.pumpAndSettle();
+    expect(find.text('Start a new period?'), findsOneWidget);
+    expect(api.serverCycles, isEmpty);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(await db.select(db.localCycles).get(), isEmpty);
   });
 }

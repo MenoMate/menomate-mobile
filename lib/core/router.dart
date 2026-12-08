@@ -29,6 +29,7 @@ import '../screens/log_hub_screen.dart';
 import '../screens/notification_settings_screen.dart';
 import '../screens/pregnancy_mode_screen.dart';
 import '../screens/onboarding_screen.dart';
+import '../screens/period_history_screen.dart';
 import '../screens/profile_screen.dart';
 import '../screens/splash_screen.dart';
 import '../screens/symptom_logger_screen.dart';
@@ -250,6 +251,10 @@ final routerProvider = Provider<GoRouter>((ref) {
         },
       ),
       GoRoute(path: '/log', builder: (context, state) => const LogHubScreen()),
+      GoRoute(
+        path: '/period-history',
+        builder: (context, state) => const PeriodHistoryScreen(),
+      ),
       GoRoute(
         path: '/history',
         builder: (context, state) => const HistoryTab(),
