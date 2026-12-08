@@ -12,6 +12,7 @@ import '../providers/profile_provider.dart';
 import '../screens/auth_screen.dart';
 import '../screens/aging_context_screen.dart';
 import '../screens/cycle_baseline_screen.dart';
+import '../screens/cycle_health_report_screen.dart';
 import '../screens/device_screen.dart';
 import '../screens/privacy_data_screen.dart';
 import '../screens/calendar_day_detail_screen.dart';
@@ -304,6 +305,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/health-intro',
         builder: (context, state) => const HealthIntroScreen(),
+      ),
+      GoRoute(
+        path: '/cycle-health-report',
+        builder: (context, state) => const CycleHealthReportScreen(),
       ),
       GoRoute(
         path: '/logger',

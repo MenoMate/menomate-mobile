@@ -7,7 +7,6 @@ import '../../data/app_database.dart' show OfflineAdoptionCounts;
 import '../../data/sync_policy.dart';
 import '../../models/health_context.dart';
 import '../../models/profile.dart';
-import '../../providers/care_consent_provider.dart';
 import '../../providers/cycle_provider.dart';
 import '../../providers/data_providers.dart';
 import '../../providers/health_providers.dart';
@@ -146,7 +145,6 @@ class _SettingsTabState extends ConsumerState<SettingsTab> {
     final adoption = ref.watch(offlineAdoptionProvider).value;
     final conditionsAsync = ref.watch(conditionsProvider);
     final medicationsAsync = ref.watch(medicationsProvider);
-    final consent = ref.watch(careConsentProvider);
     final notifPrefs = ref.watch(notificationPrefsProvider);
 
     final profile = profileAsync.value?.dataOrNull;
@@ -611,16 +609,14 @@ class _SettingsTabState extends ConsumerState<SettingsTab> {
                       color: colorScheme.primary,
                     ),
                     title: const Text(
-                      'Care personalization & data',
+                      'Manage privacy and data',
                       style: TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
                     subtitle: Text(
-                      consent.consentGranted
-                          ? '${consent.allowedCategories.length} data categories shared with Care'
-                          : 'General guidance only · Personal history not shared',
+                      'Care sharing, exports, and data removal',
                       style: TextStyle(
                         fontSize: 12,
                         color: colorScheme.secondary,

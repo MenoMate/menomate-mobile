@@ -49,6 +49,14 @@ void main() {
               : Fresh<List<CycleResponse>>(cycles),
         ),
         symptomFrequencyProvider.overrideWith((ref) async => freqs),
+        localLogsInRangeProvider.overrideWith(
+          (ref, range) async => [
+            for (final log in logs)
+              if (log.logDate.compareTo(range.start) >= 0 &&
+                  log.logDate.compareTo(range.end) <= 0)
+                log,
+          ],
+        ),
         localPatternSummaryProvider.overrideWith((ref) async {
           if (logsUnavailable) throw StateError('Couldn’t load logs');
           return summary;
@@ -127,6 +135,12 @@ void main() {
         expect(find.text('Cramps logged on 2 days'), findsOneWidget);
         expect(find.text('History unavailable'), findsNothing);
         expect(find.text('No cycles or daily logs yet'), findsNothing);
+
+        expect(find.textContaining('2 of 2 saved log days'), findsOneWidget);
+        await tester.tap(find.text('View matching entries'));
+        await tester.pumpAndSettle();
+        expect(find.text('Nov 28, 2026'), findsOneWidget);
+        expect(find.text('Nov 29, 2026'), findsOneWidget);
       },
     );
 
@@ -191,21 +205,27 @@ void main() {
         // Lead observation
         expect(find.text('Cramps logged on 2 days'), findsOneWidget);
 
-        // A matching symptom and duration do not identify the same dates.
-        expect(find.text('Frequent cramps'), findsOneWidget);
-        expect(find.text('Mood & pain link'), findsOneWidget);
-
-        // Charts live inside expandable details
+        final charts = find.text('Charts & pattern details');
+        await tester.scrollUntilVisible(charts, 200);
         expect(
           find.text('Recent pain scores (0\u201310 fixed scale · last 2)'),
           findsNothing,
         );
-        await tester.tap(find.text('Charts & pattern details'));
+        await tester.tap(charts);
         await tester.pumpAndSettle();
         expect(
           find.text('Recent pain scores (0\u201310 fixed scale · last 2)'),
           findsOneWidget,
         );
+
+        // A matching symptom and duration do not identify the same dates.
+        await tester.scrollUntilVisible(
+          find.text('Frequent cramps'),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        expect(find.text('Frequent cramps'), findsOneWidget);
+        expect(find.text('Mood & pain link'), findsOneWidget);
       },
     );
 

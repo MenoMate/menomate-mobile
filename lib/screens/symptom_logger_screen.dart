@@ -58,6 +58,15 @@ class SymptomLoggerScreen extends ConsumerStatefulWidget {
 }
 
 class _SymptomLoggerScreenState extends ConsumerState<SymptomLoggerScreen> {
+  static const _quickSymptomIds = {
+    'cramps',
+    'headache',
+    'back_pain',
+    'bloating',
+    'low_energy',
+  };
+
+  bool _showAllSymptoms = false;
   final TextEditingController _notesController = TextEditingController();
 
   bool _isLoading = true;
@@ -69,6 +78,7 @@ class _SymptomLoggerScreenState extends ConsumerState<SymptomLoggerScreen> {
 
   /// Null = not logged (no fake selection is ever displayed).
   int? _pain;
+  DailyImpact? _dailyImpact;
 
   /// Multi-select moods (canonical ids). Empty = not logged.
   final Set<String> _moods = {};
@@ -139,6 +149,7 @@ class _SymptomLoggerScreenState extends ConsumerState<SymptomLoggerScreen> {
       _existedAtOpen = log != null;
       if (log != null) {
         _pain = log.pain;
+        _dailyImpact = log.dailyImpact;
         _moods
           ..clear()
           ..addAll((log.mood ?? []).where(_moodOptions.contains));
@@ -192,6 +203,7 @@ class _SymptomLoggerScreenState extends ConsumerState<SymptomLoggerScreen> {
     final payload = DailyLogCreate(
       logDate: _dateString,
       pain: _pain,
+      dailyImpact: _dailyImpact,
       // Canonical order keeps the stored array deterministic.
       mood: _moods.isEmpty
           ? null
@@ -346,48 +358,6 @@ class _SymptomLoggerScreenState extends ConsumerState<SymptomLoggerScreen> {
 
             _buildGroupLabel('Wellbeing', context),
             const SizedBox(height: 12),
-            _buildFieldLabel(
-              context,
-              Icons.sentiment_satisfied_outlined,
-              'Mood',
-              null,
-            ),
-            const SizedBox(height: 8),
-            _buildChipWrap<String>(
-              values: _moodOptions,
-              isSelected: (v) => _moods.contains(v),
-              // Independent toggles: zero, one, or several moods are valid.
-              onTap: (v) => setState(() {
-                if (!_moods.remove(v)) _moods.add(v);
-              }),
-              labelOf: _capitalize,
-              selectedFill: selectedFill,
-            ),
-            const SizedBox(height: 16),
-            _buildFieldLabel(context, Icons.healing_outlined, 'Symptoms', null),
-            const SizedBox(height: 8),
-            _buildChipWrap<LoggableSymptom>(
-              values: kLoggableSymptoms,
-              isSelected: (s) => _symptoms.contains(s.id),
-              onTap: (s) => setState(() {
-                if (_symptoms.remove(s.id)) {
-                  _severities.remove(s.id);
-                } else {
-                  _symptoms.add(s.id);
-                  _severities[s.id] = 0;
-                }
-              }),
-              labelOf: (s) => s.label,
-              selectedFill: selectedFill,
-            ),
-            if (_symptoms.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              for (final sym in kLoggableSymptoms.where(
-                (s) => _symptoms.contains(s.id),
-              ))
-                _buildSeverityRow(sym, context, selectedFill),
-            ],
-            const SizedBox(height: 16),
             Wrap(
               crossAxisAlignment: WrapCrossAlignment.center,
               spacing: 12,
@@ -436,6 +406,81 @@ class _SymptomLoggerScreenState extends ConsumerState<SymptomLoggerScreen> {
               inactiveColor: colorScheme.outline,
               onChanged: (v) => setState(() => _pain = v.round()),
             ),
+            const SizedBox(height: 16),
+            _buildFieldLabel(
+              context,
+              Icons.sentiment_satisfied_outlined,
+              'Mood',
+              null,
+            ),
+            const SizedBox(height: 8),
+            _buildChipWrap<String>(
+              values: _moodOptions,
+              isSelected: (v) => _moods.contains(v),
+              // Independent toggles: zero, one, or several moods are valid.
+              onTap: (v) => setState(() {
+                if (!_moods.remove(v)) _moods.add(v);
+              }),
+              labelOf: _capitalize,
+              selectedFill: selectedFill,
+            ),
+            const SizedBox(height: 16),
+            _buildFieldLabel(context, Icons.healing_outlined, 'Symptoms', null),
+            const SizedBox(height: 8),
+            _buildChipWrap<LoggableSymptom>(
+              values: kLoggableSymptoms
+                  .where(
+                    (symptom) =>
+                        _showAllSymptoms ||
+                        _quickSymptomIds.contains(symptom.id) ||
+                        _symptoms.contains(symptom.id),
+                  )
+                  .toList(),
+              isSelected: (s) => _symptoms.contains(s.id),
+              onTap: (s) => setState(() {
+                if (_symptoms.remove(s.id)) {
+                  _severities.remove(s.id);
+                } else {
+                  _symptoms.add(s.id);
+                  _severities[s.id] = 0;
+                }
+              }),
+              labelOf: (s) => s.label,
+              selectedFill: selectedFill,
+            ),
+            TextButton(
+              onPressed: () =>
+                  setState(() => _showAllSymptoms = !_showAllSymptoms),
+              child: Text(
+                _showAllSymptoms ? 'Fewer symptoms' : 'More symptoms',
+              ),
+            ),
+            if (_symptoms.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              for (final sym in kLoggableSymptoms.where(
+                (s) => _symptoms.contains(s.id),
+              ))
+                _buildSeverityRow(sym, context, selectedFill),
+            ],
+            const SizedBox(height: 16),
+            _buildFieldLabel(
+              context,
+              Icons.event_note_outlined,
+              'Daily impact (optional)',
+              null,
+            ),
+            const SizedBox(height: 4),
+            const Text('How much did symptoms affect your day?'),
+            const SizedBox(height: 8),
+            _buildChipWrap<DailyImpact>(
+              values: DailyImpact.values,
+              isSelected: (impact) => _dailyImpact == impact,
+              onTap: (impact) => setState(
+                () => _dailyImpact = _dailyImpact == impact ? null : impact,
+              ),
+              labelOf: (impact) => impact.label,
+              selectedFill: selectedFill,
+            ),
             const SizedBox(height: 20),
 
             if (isRecordedPeriod) ...[
@@ -451,28 +496,32 @@ class _SymptomLoggerScreenState extends ConsumerState<SymptomLoggerScreen> {
               ),
             const SizedBox(height: 20),
 
-            _buildGroupLabel('Optional', context),
-            const SizedBox(height: 12),
-            _buildFieldLabel(context, Icons.edit_note_outlined, 'Notes', null),
-            const SizedBox(height: 8),
-            TextField(
-              controller: _notesController,
-              maxLines: 3,
-              decoration: InputDecoration(
-                // Notes stay personal history only — the hint no longer
-                // invites symptom content Care cannot use.
-                hintText: 'Personal notes for your own records',
-                filled: true,
-                fillColor: colorScheme.surface,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(16),
-                  borderSide: BorderSide(color: colorScheme.outline),
+            ExpansionTile(
+              leading: const Icon(Icons.edit_note_outlined),
+              title: const Text('Notes (optional)'),
+              initiallyExpanded: _notesController.text.isNotEmpty,
+              childrenPadding: const EdgeInsets.fromLTRB(0, 4, 0, 8),
+              children: [
+                TextField(
+                  controller: _notesController,
+                  maxLines: 3,
+                  decoration: InputDecoration(
+                    // Notes stay personal history only — the hint no longer
+                    // invites symptom content Care cannot use.
+                    hintText: 'Personal notes for your own records',
+                    filled: true,
+                    fillColor: colorScheme.surface,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(16),
+                      borderSide: BorderSide(color: colorScheme.outline),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(16),
+                      borderSide: BorderSide(color: Colors.grey.shade300),
+                    ),
+                  ),
                 ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(16),
-                  borderSide: BorderSide(color: Colors.grey.shade300),
-                ),
-              ),
+              ],
             ),
             const SizedBox(height: 24),
 

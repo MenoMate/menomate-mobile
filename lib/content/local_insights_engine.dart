@@ -15,6 +15,7 @@ import '../models/daily_log.dart';
 ///   within the 90-day window.
 class LocalPatternSummary {
   final int windowDays;
+  final ({String start, String end}) logWindow;
   final List<int> observedCycleLengths;
   final List<({String startDate, int days})> cycleLengthSeries;
   final List<int> recordedPeriodLengths;
@@ -48,6 +49,7 @@ class LocalPatternSummary {
 
   const LocalPatternSummary({
     required this.windowDays,
+    required this.logWindow,
     required this.observedCycleLengths,
     required this.cycleLengthSeries,
     required this.recordedPeriodLengths,
@@ -325,6 +327,7 @@ LocalPatternSummary computeLocalPatterns({
 
   return LocalPatternSummary(
     windowDays: windowDays,
+    logWindow: (start: cutoffIso, end: todayIsoStr),
     observedCycleLengths: [for (final e in latestCycleSeries) e.days],
     cycleLengthSeries: latestCycleSeries,
     recordedPeriodLengths: [for (final e in latestPeriodSeries) e.days],

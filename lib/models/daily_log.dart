@@ -4,10 +4,7 @@ class SymptomItem {
   final String symptomType;
   final int severity;
 
-  const SymptomItem({
-    required this.symptomType,
-    this.severity = 0,
-  });
+  const SymptomItem({required this.symptomType, this.severity = 0});
 
   factory SymptomItem.fromJson(Map<String, dynamic> json) {
     return SymptomItem(
@@ -17,10 +14,7 @@ class SymptomItem {
   }
 
   Map<String, dynamic> toJson() {
-    return {
-      'symptom_type': symptomType,
-      'severity': severity,
-    };
+    return {'symptom_type': symptomType, 'severity': severity};
   }
 }
 
@@ -70,11 +64,23 @@ const List<DischargeOption> kDischargeOptions = [
   DischargeOption('slippery', 'Slippery / Stretchy'),
 ];
 
+enum DailyImpact {
+  none('No impact'),
+  some('Some impact'),
+  major('Major impact');
+
+  const DailyImpact(this.label);
+  final String label;
+
+  static DailyImpact? fromStored(String? value) => values.asNameMap()[value];
+}
+
 class DailyLogCreate {
   final String? logDate;
 
   /// Null = pain not provided; 0 = explicitly logged no pain.
   final int? pain;
+  final DailyImpact? dailyImpact;
 
   /// Null/empty = no mood logged. Serialized as a JSON array string
   /// server-side; the repository encodes/decodes transparently.
@@ -87,6 +93,7 @@ class DailyLogCreate {
   DailyLogCreate({
     this.logDate,
     this.pain,
+    this.dailyImpact,
     this.mood,
     this.discharge,
     this.flow,
@@ -98,6 +105,7 @@ class DailyLogCreate {
     return {
       if (logDate != null) 'log_date': logDate,
       if (pain != null) 'pain': pain,
+      'daily_impact': dailyImpact?.name,
       if (mood != null && mood!.isNotEmpty) 'mood': mood,
       if (discharge != null) 'discharge': discharge,
       if (flow != null) 'flow': flow,
@@ -114,6 +122,7 @@ class DailyLogResponse {
 
   /// Null = pain not provided; 0 = explicitly logged no pain.
   final int? pain;
+  final DailyImpact? dailyImpact;
 
   /// Null/empty = no mood logged.
   final List<String>? mood;
@@ -127,6 +136,7 @@ class DailyLogResponse {
     required this.userId,
     required this.logDate,
     this.pain,
+    this.dailyImpact,
     this.mood,
     this.discharge,
     this.flow,
@@ -140,11 +150,13 @@ class DailyLogResponse {
       userId: json['user_id'] as String,
       logDate: json['log_date'] as String,
       pain: json['pain'] as int?,
+      dailyImpact: DailyImpact.fromStored(json['daily_impact'] as String?),
       mood: parseMoods(json['mood']),
       discharge: json['discharge'] as String?,
       flow: json['flow'] as String?,
       notes: json['notes'] as String?,
-      symptoms: (json['symptoms'] as List<dynamic>?)
+      symptoms:
+          (json['symptoms'] as List<dynamic>?)
               ?.map((e) => SymptomItem.fromJson(e as Map<String, dynamic>))
               .toList() ??
           [],
@@ -164,8 +176,10 @@ String? encodeMoods(List<String>? moods) {
 List<String>? parseMoods(dynamic value) {
   if (value == null) return null;
   if (value is List) {
-    final items =
-        value.map((e) => e.toString()).where((s) => s.isNotEmpty).toList();
+    final items = value
+        .map((e) => e.toString())
+        .where((s) => s.isNotEmpty)
+        .toList();
     return items.isEmpty ? null : items;
   }
   if (value is String) {

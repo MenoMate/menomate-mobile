@@ -274,6 +274,13 @@ class _HomeTabState extends ConsumerState<HomeTab> {
                     child: Column(
                       children: [
                         SyncStatusChip(state: cycleState),
+                        PeriodTrackerButton(
+                          isOngoing: cycleData.isOngoing,
+                          ongoingStart: cycleData.isOngoing
+                              ? cycleData.latestPeriodStart
+                              : null,
+                        ),
+                        const SizedBox(height: 12),
                         if (cycleData.currentCycleDay case final day?)
                           InteractiveCycleRing(
                             phase: cycleData.phase,
@@ -377,6 +384,45 @@ class _HomeTabState extends ConsumerState<HomeTab> {
                                   ),
                                 ],
                               ),
+                              if (cycleData.predictedNextPeriod != null &&
+                                  cycleData.predictionSource != 'user_logged')
+                                TextButton(
+                                  onPressed: () => showModalBottomSheet<void>(
+                                    context: context,
+                                    showDragHandle: true,
+                                    builder: (context) => SafeArea(
+                                      child: SingleChildScrollView(
+                                        padding: const EdgeInsets.fromLTRB(
+                                          24,
+                                          0,
+                                          24,
+                                          24,
+                                        ),
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Text(
+                                              'Why this estimate?',
+                                              style: Theme.of(context)
+                                                  .textTheme
+                                                  .titleLarge,
+                                            ),
+                                            const SizedBox(height: 8),
+                                            Text(switch (cycleData
+                                                .predictionSource) {
+                                              'usual_cycle' => 'Based on the usual cycle length you entered in Settings.',
+                                              'history' => 'Based on the time between your recorded period starts.',
+                                              _ => 'The source of this estimate is unavailable.',
+                                            }),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  child: const Text('Why this estimate?'),
+                                ),
                               if (periodStatus != null) ...[
                                 Divider(
                                   height: 16,
@@ -446,27 +492,6 @@ class _HomeTabState extends ConsumerState<HomeTab> {
                         ],
                         const SizedBox(height: 12),
 
-                        // Period Start / End Toggle Button
-                        Builder(
-                          builder: (context) {
-                            // Source of truth: current cycle response from backend
-                            // IF: current cycle exists AND period_start is set AND period_end is null
-                            final bool isPeriodOngoing =
-                                cycleData.hasData &&
-                                cycleData.latestPeriodStart != null &&
-                                cycleData.latestPeriodEnd == null;
-
-                            return PeriodTrackerButton(
-                              isOngoing: isPeriodOngoing,
-                              // Enables the retrospective end-date correction
-                              // only while a period is actually ongoing.
-                              ongoingStart: isPeriodOngoing
-                                  ? cycleData.latestPeriodStart
-                                  : null,
-                            );
-                          },
-                        ),
-                        const SizedBox(height: 10),
                         Builder(
                           builder: (context) {
                             final profile = profileAsync.value?.dataOrNull;
@@ -530,6 +555,9 @@ class _HomeTabState extends ConsumerState<HomeTab> {
 
               const SizedBox(height: 20),
 
+              const SymptomLoggerCard(),
+              const SizedBox(height: 24),
+
               // Daily Insight: one glanceable section, matching the
               // sibling section headers below.
               Text(
@@ -542,20 +570,6 @@ class _HomeTabState extends ConsumerState<HomeTab> {
               ),
               const SizedBox(height: 12),
               DailyInsightCard(key: ValueKey(_insightRefresh)),
-
-              const SizedBox(height: 24),
-
-              // Section: Daily Wellness
-              Text(
-                'Today\'s Wellness',
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                  color: colorScheme.onSurface,
-                ),
-              ),
-              const SizedBox(height: 12),
-              const SymptomLoggerCard(),
 
               const SizedBox(height: 24),
 

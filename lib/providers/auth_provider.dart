@@ -13,3 +13,17 @@ final authStateProvider = StreamProvider<User?>((ref) async* {
   yield supabase.auth.currentSession?.user;
   yield* supabase.auth.onAuthStateChange.map((event) => event.session?.user);
 });
+
+/// While an explicit data removal operation is in flight, reconnect does
+/// not start another tracking sync for the leaving identity.
+class AccountDataResetNotifier extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void setActive(bool active) => state = active;
+}
+
+final accountDataResetProvider =
+    NotifierProvider<AccountDataResetNotifier, bool>(
+      AccountDataResetNotifier.new,
+    );

@@ -135,6 +135,7 @@ class LocalDailyLogs extends Table {
   // Nullable pain: null = not provided; 0 = explicitly logged no pain.
   // (v3 migration from non-null default-0; historical 0s preserved as-is.)
   IntColumn get pain => integer().nullable()();
+  TextColumn get dailyImpact => text().nullable()();
   TextColumn get mood => text().nullable()();
   TextColumn get flow => text().nullable()();
   TextColumn get discharge => text().nullable()();
@@ -296,7 +297,7 @@ class AppDatabase extends _$AppDatabase {
   static AppDatabase memory() => AppDatabase(NativeDatabase.memory());
 
   @override
-  int get schemaVersion => 7;
+  int get schemaVersion => 8;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -313,7 +314,7 @@ class AppDatabase extends _$AppDatabase {
         await m.alterTable(
           TableMigration(
             localDailyLogs,
-            newColumns: [localDailyLogs.pain],
+            newColumns: [localDailyLogs.pain, localDailyLogs.dailyImpact],
             // v2 rows are all non-null by the old constraint, so a
             // plain cast preserves every value into the nullable column.
             columnTransformer: {
@@ -351,6 +352,10 @@ class AppDatabase extends _$AppDatabase {
       if (from < 7) {
         await m.addColumn(predictionCache, predictionCache.phaseCycleStart);
         await m.addColumn(predictionCache, predictionCache.phaseCycleDay);
+      }
+      // The v2 table rebuild above already uses the current schema.
+      if (from >= 3 && from < 8) {
+        await m.addColumn(localDailyLogs, localDailyLogs.dailyImpact);
       }
     },
   );
@@ -597,23 +602,22 @@ class AppDatabase extends _$AppDatabase {
       // Handle unique (userId, logDate) collisions on localDailyLogs: keep
       // existing account logs and only adopt non-overlapping offline dates.
       final existingAccountLogDates =
-          (await (select(localDailyLogs)
-                    ..where((t) => t.userId.equals(newUserId)))
-                  .get())
+          (await (select(
+                localDailyLogs,
+              )..where((t) => t.userId.equals(newUserId))).get())
               .map((r) => r.logDate)
               .toSet();
       for (final log in logs) {
         if (existingAccountLogDates.contains(log.logDate)) {
-          await (delete(localSymptoms)
-                ..where(
-                  (t) =>
-                      t.userId.equals(kOfflineUserId) &
-                      t.logDate.equals(log.logDate),
-                ))
+          await (delete(localSymptoms)..where(
+                (t) =>
+                    t.userId.equals(kOfflineUserId) &
+                    t.logDate.equals(log.logDate),
+              ))
               .go();
-          await (delete(localDailyLogs)
-                ..where((t) => t.id.equals(log.id)))
-              .go();
+          await (delete(
+            localDailyLogs,
+          )..where((t) => t.id.equals(log.id))).go();
         } else {
           await (update(localDailyLogs)..where((t) => t.id.equals(log.id)))
               .write(LocalDailyLogsCompanion(userId: Value(newUserId)));
@@ -631,13 +635,13 @@ class AppDatabase extends _$AppDatabase {
           .write(LocalMedicationsCompanion(userId: Value(newUserId)));
 
       // Singleton PK {userId} tables: drop offline row if account already has one.
-      final existingHealth = await (select(localHealthContext)
-            ..where((t) => t.userId.equals(newUserId)))
-          .getSingleOrNull();
+      final existingHealth = await (select(
+        localHealthContext,
+      )..where((t) => t.userId.equals(newUserId))).getSingleOrNull();
       if (existingHealth != null) {
-        await (delete(localHealthContext)
-              ..where((t) => t.userId.equals(kOfflineUserId)))
-            .go();
+        await (delete(
+          localHealthContext,
+        )..where((t) => t.userId.equals(kOfflineUserId))).go();
       } else {
         await (update(localHealthContext)
               ..where((t) => t.userId.equals(kOfflineUserId)))
@@ -648,26 +652,26 @@ class AppDatabase extends _$AppDatabase {
             ..where((t) => t.userId.equals(kOfflineUserId)))
           .write(LocalFertilityObservationsCompanion(userId: Value(newUserId)));
 
-      final existingPregnancy = await (select(localPregnancyContext)
-            ..where((t) => t.userId.equals(newUserId)))
-          .getSingleOrNull();
+      final existingPregnancy = await (select(
+        localPregnancyContext,
+      )..where((t) => t.userId.equals(newUserId))).getSingleOrNull();
       if (existingPregnancy != null) {
-        await (delete(localPregnancyContext)
-              ..where((t) => t.userId.equals(kOfflineUserId)))
-            .go();
+        await (delete(
+          localPregnancyContext,
+        )..where((t) => t.userId.equals(kOfflineUserId))).go();
       } else {
         await (update(localPregnancyContext)
               ..where((t) => t.userId.equals(kOfflineUserId)))
             .write(LocalPregnancyContextCompanion(userId: Value(newUserId)));
       }
 
-      final existingAging = await (select(localAgingContext)
-            ..where((t) => t.userId.equals(newUserId)))
-          .getSingleOrNull();
+      final existingAging = await (select(
+        localAgingContext,
+      )..where((t) => t.userId.equals(newUserId))).getSingleOrNull();
       if (existingAging != null) {
-        await (delete(localAgingContext)
-              ..where((t) => t.userId.equals(kOfflineUserId)))
-            .go();
+        await (delete(
+          localAgingContext,
+        )..where((t) => t.userId.equals(kOfflineUserId))).go();
       } else {
         await (update(localAgingContext)
               ..where((t) => t.userId.equals(kOfflineUserId)))
@@ -688,6 +692,43 @@ class AppDatabase extends _$AppDatabase {
       );
     });
   }
+
+  Iterable<(TableInfo<Table, DataClass>, GeneratedColumn<String>)>
+  get _trackingTables => [
+    (localProfiles, localProfiles.userId),
+    (localCycles, localCycles.userId),
+    (localDailyLogs, localDailyLogs.userId),
+    (localSymptoms, localSymptoms.userId),
+    (predictionCache, predictionCache.userId),
+    (localHealthContext, localHealthContext.userId),
+    (localConditions, localConditions.userId),
+    (localMedications, localMedications.userId),
+    (localFertilityObservations, localFertilityObservations.userId),
+    (localPregnancyContext, localPregnancyContext.userId),
+    (localAgingContext, localAgingContext.userId),
+  ];
+
+  /// Export the latest local rows, including edits that have not synced.
+  Future<Map<String, List<Map<String, dynamic>>>> exportTrackingRecords(
+    String userId,
+  ) => transaction(() async {
+    return {
+      for (final (table, owner) in _trackingTables)
+        table.actualTableName: [
+          for (final row in await (select(
+            table,
+          )..where((_) => owner.equals(userId))).get())
+            row.toJson(),
+        ],
+    };
+  });
+
+  /// Remove only this tracker's records. Separate offline tracks are retained.
+  Future<void> clearTrackingRecords(String userId) => transaction(() async {
+    for (final (table, owner) in _trackingTables) {
+      await (delete(table)..where((_) => owner.equals(userId))).go();
+    }
+  });
 
   /// Removes every user-scoped row. Called on sign-out so User B can never
   /// see User A's local records or cached prediction. Health context rows
@@ -751,7 +792,9 @@ DateTime parseIsoDate(String iso) => DateTime.parse(iso);
 int isoDayDifference(String earlierIso, String laterIso) {
   final a = parseIsoDate(earlierIso);
   final b = parseIsoDate(laterIso);
-  return DateTime.utc(b.year, b.month, b.day)
-      .difference(DateTime.utc(a.year, a.month, a.day))
-      .inDays;
+  return DateTime.utc(
+    b.year,
+    b.month,
+    b.day,
+  ).difference(DateTime.utc(a.year, a.month, a.day)).inDays;
 }

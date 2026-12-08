@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:menomate_mobile/models/daily_log.dart';
+import 'package:menomate_mobile/providers/cycle_provider.dart';
 import 'package:menomate_mobile/data/app_database.dart';
 import 'package:menomate_mobile/data/repositories/profile_repository.dart';
 import 'package:menomate_mobile/data/sync_policy.dart';
@@ -155,7 +157,10 @@ void main() {
   });
 
   group('calendar hierarchy', () {
-    Future<void> pumpCalendar(WidgetTester tester) async {
+    Future<void> pumpCalendar(
+      WidgetTester tester, {
+      List<DailyLogResponse> logs = const [],
+    }) async {
       SharedPreferences.setMockInitialValues({});
       tester.view.physicalSize = const Size(400, 900);
       tester.view.devicePixelRatio = 1.0;
@@ -167,6 +172,7 @@ void main() {
           overrides: [
             appDatabaseProvider.overrideWithValue(db),
             currentUserIdProvider.overrideWithValue('user-a'),
+            localLogsInRangeProvider.overrideWith((ref, range) async => logs),
           ],
           child: const MaterialApp(home: CalendarScreen()),
         ),
@@ -185,6 +191,42 @@ void main() {
       expect(find.text('Today'), findsOneWidget);
       expect(find.text('Selected date'), findsOneWidget);
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('month filter marks only dates matching the selected symptom', (
+      tester,
+    ) async {
+      final date = todayIso();
+      await pumpCalendar(
+        tester,
+        logs: [
+          DailyLogResponse(
+            id: 1,
+            userId: 'user-a',
+            logDate: date,
+            symptoms: const [SymptomItem(symptomType: 'headache', severity: 0)],
+          ),
+        ],
+      );
+      await tester.tap(find.text('All days'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Headache').last);
+      await tester.pumpAndSettle();
+      final marker = find.byWidgetPredicate(
+        (widget) =>
+            widget is Icon && widget.semanticLabel == 'Matching symptom entry',
+      );
+      expect(marker, findsOneWidget);
+      expect(find.text('Matching saved entries'), findsOneWidget);
+      await tester.tap(find.text('Headache').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cramps').last);
+      await tester.pumpAndSettle();
+      expect(marker, findsNothing);
+      expect(
+        find.text('No matching saved entries this month.'),
+        findsOneWidget,
+      );
     });
 
     testWidgets('year view shows 12 months and navigates to month', (

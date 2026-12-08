@@ -157,6 +157,19 @@ class _NotificationSettingsScreenState
               _group([
                 SwitchListTile.adaptive(
                   contentPadding: EdgeInsets.zero,
+                  title: const Text('Discreet reminders'),
+                  subtitle: const Text(
+                    'Use general wording so notifications do not mention periods or symptoms.',
+                  ),
+                  value: prefs.discreetReminders,
+                  onChanged: (value) =>
+                      _update(notifier.setDiscreetReminders(value)),
+                ),
+              ]),
+              const SizedBox(height: 16),
+              _group([
+                SwitchListTile.adaptive(
+                  contentPadding: EdgeInsets.zero,
                   title: const Text('Daily check-in'),
                   subtitle:
                       !prefs.dailyCheckInEnabled ||

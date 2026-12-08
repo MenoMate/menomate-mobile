@@ -9,8 +9,10 @@ import '../data/app_database.dart' show OfflineAdoptionCounts, toIsoDate;
 import '../data/sync_policy.dart';
 import '../models/care.dart';
 import '../models/cycle.dart';
+import '../models/daily_log.dart';
 import '../models/summary.dart';
 import '../services/api_service.dart';
+import 'auth_provider.dart';
 import 'care_consent_provider.dart';
 import 'care_session_provider.dart';
 import 'data_providers.dart';
@@ -84,6 +86,19 @@ final careServerInsightsProvider =
       } catch (_) {
         return (items: const <CareInsight>[], serverUnavailable: true);
       }
+    });
+
+/// Bounded local entries for calendar filters and underlying observations.
+final localLogsInRangeProvider = FutureProvider.autoDispose
+    .family<List<DailyLogResponse>, ({String start, String end})>((
+      ref,
+      range,
+    ) async {
+      final userId = ref.watch(currentUserIdProvider);
+      if (userId == null) return const [];
+      return ref
+          .watch(dailyLogRepositoryProvider)
+          .loadLocalLogsInRange(userId, start: range.start, end: range.end);
     });
 
 /// Offline-capable local pattern summary derived from Drift cycles & logs.
@@ -171,6 +186,7 @@ void refreshAllAppData(WidgetRef ref) {
   ref.invalidate(cycleListProvider);
   ref.invalidate(symptomFrequencyProvider);
   ref.invalidate(localPatternSummaryProvider);
+  ref.invalidate(localLogsInRangeProvider);
   ref.invalidate(careServerInsightsProvider);
   ref.invalidate(profileProvider);
   ref.invalidate(healthContextProvider);
@@ -198,6 +214,7 @@ void refreshProviders(Ref ref) {
   ref.invalidate(cycleListProvider);
   ref.invalidate(symptomFrequencyProvider);
   ref.invalidate(localPatternSummaryProvider);
+  ref.invalidate(localLogsInRangeProvider);
   ref.invalidate(careServerInsightsProvider);
   ref.invalidate(profileProvider);
   ref.invalidate(healthContextProvider);
@@ -206,13 +223,15 @@ void refreshProviders(Ref ref) {
   refreshReproductiveProviders(ref);
 }
 
-bool _syncInFlight = false;
+Future<void>? _trackingSync;
+
+Future<void> finishTrackingSync() async => await _trackingSync;
 
 /// Runs one sync pass over all three repositories, then refreshes UI.
 /// Triggered on reconnect and on app start. Not a background engine:
 /// single pass per trigger, oldest-first inside each repository.
 Future<void> syncAllPending(Ref ref) async {
-  if (!ref.mounted) return;
+  if (!ref.mounted || ref.read(accountDataResetProvider)) return;
   // Local-only tracking rows never sync without explicit adoption.
   final userId = ref.read(authUserIdProvider);
   if (userId == null) return;
@@ -220,8 +239,17 @@ Future<void> syncAllPending(Ref ref) async {
   // A reconnect can arrive during an older tracking sync. The consent
   // notifier orders its own requests and must still see this retry.
   unawaited(ref.read(careConsentProvider.notifier).syncFromServer());
-  if (_syncInFlight) return;
-  _syncInFlight = true;
+  if (_trackingSync != null) return;
+  final sync = _syncTrackingRecords(ref, userId);
+  _trackingSync = sync;
+  try {
+    await sync;
+  } finally {
+    _trackingSync = null;
+  }
+}
+
+Future<void> _syncTrackingRecords(Ref ref, String userId) async {
   try {
     final cycleRepo = ref.read(cycleRepositoryProvider);
     final logRepo = ref.read(dailyLogRepositoryProvider);
@@ -247,8 +275,6 @@ Future<void> syncAllPending(Ref ref) async {
   } catch (_) {
     // Sync is best-effort; local data remains usable. Errors surface
     // through DataState on the next provider load.
-  } finally {
-    _syncInFlight = false;
   }
 }
 

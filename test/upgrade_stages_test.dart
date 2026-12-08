@@ -181,13 +181,17 @@ void main() {
   testWidgets('reminder settings reflect blocked and inexact delivery',
       (tester) async {
     SharedPreferences.setMockInitialValues({'notif_daily_enabled': true});
+    final db = AppDatabase.memory();
+    addTearDown(db.close);
     final scheduler = _FakeNotificationScheduler()
       ..permissionResult = false
       ..exactTiming = false;
     final service = _FixedTimeNotificationService(scheduler, DateTime.utc(2026, 11, 30));
     await tester.pumpWidget(ProviderScope(
       overrides: [
-        currentUserIdProvider.overrideWithValue(null),
+        currentUserIdProvider.overrideWithValue('user-a'),
+        appDatabaseProvider.overrideWithValue(db),
+        apiServiceProvider.overrideWithValue(_NoopApiService()),
         currentCycleProvider.overrideWith((ref) async => const NoData<CurrentCycleResponse?>()),
         notificationServiceProvider.overrideWithValue(service),
       ],
@@ -538,6 +542,15 @@ void main() {
         expect(fake.scheduled[1].payload, '/home');
         expect(fake.scheduled[1].scheduledDate.day, 18);
 
+        expect(
+          fake.scheduled.map((call) => call.title),
+          everyElement('MenoMate reminder'),
+        );
+        expect(
+          fake.scheduled.map((call) => call.body),
+          everyElement('Open MenoMate to see your reminder.'),
+        );
+
         // Tap callback routes payload
         fake.onTapCallback?.call('/logger');
         expect(tappedPayload, '/logger');
@@ -551,6 +564,7 @@ void main() {
             periodLeadDays: 2,
             periodHour: 9,
             periodMinute: 0,
+            discreetReminders: false,
             periodMode: PeriodReminderMode.dailyUntilPredicted,
           ),
           cycle: cycle,
@@ -563,6 +577,11 @@ void main() {
         expect(fake.scheduled.length, 2);
         expect(fake.scheduled.every((c) => !c.daily), true);
         expect(fake.scheduled.map((c) => c.scheduledDate.day).toList(), [18, 19]);
+
+        expect(
+          fake.scheduled.map((call) => call.title),
+          everyElement('Upcoming Period Estimate'),
+        );
 
         // 3. Stale prediction -> does NOT schedule period reminders
         fake.scheduled.clear();

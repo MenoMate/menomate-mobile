@@ -60,6 +60,43 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
   }
 
+  for (final (source, explanation) in [
+    ('usual_cycle', 'Based on the usual cycle length you entered in Settings.'),
+    ('history', 'Based on the time between your recorded period starts.'),
+  ]) {
+    testWidgets('Home explains the $source prediction', (tester) async {
+      await pumpHome(
+        tester,
+        Fresh<CurrentCycleResponse?>(
+          CurrentCycleResponse(
+            hasData: true,
+            currentCycleDay: 3,
+            phase: 'follicular',
+            isBleeding: false,
+            predictedNextPeriod: DateTime(2026, 12, 27),
+            predictionConfidence: 'low',
+            predictionSource: source,
+          ),
+        ),
+      );
+      final log = find.text('Log today');
+      expect(log.hitTestable(), findsOneWidget);
+      expect(
+        tester.getBottomLeft(find.byType(InteractiveCycleRing)).dy,
+        lessThan(tester.getTopLeft(log).dy),
+      );
+      expect(
+        tester.getBottomLeft(log).dy,
+        lessThan(tester.getTopLeft(find.byType(DailyInsightCard)).dy),
+      );
+      final why = find.text('Why this estimate?');
+      await tester.ensureVisible(why);
+      await tester.tap(why);
+      await tester.pumpAndSettle();
+      expect(find.text(explanation), findsOneWidget);
+    });
+  }
+
   // 1. Ongoing cycle: status, End action, verbatim phase.
   testWidgets('ongoing cycle shows period in progress', (tester) async {
     await pumpHome(
@@ -261,5 +298,6 @@ void main() {
     );
     expect(find.text('Period in progress'), findsNothing);
     expect(find.textContaining('Last period ended'), findsNothing);
+    expect(find.text('Log today').hitTestable(), findsOneWidget);
   });
 }

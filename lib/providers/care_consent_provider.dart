@@ -69,6 +69,42 @@ class CareConsentNotifier extends Notifier<CareConsentState> {
 
   String _key(String userId) => 'care_consent_v2.$userId';
 
+  Future<void> discardCachedChoices(
+    String userId, {
+    required bool accountDeleted,
+  }) async {
+    if (_userId == userId) {
+      _loaded = false;
+      ++_revision;
+    }
+    await _localWrites;
+    final prefs = await SharedPreferences.getInstance();
+    await deleteStoredCareChoices(
+      prefs,
+      userId,
+      accountDeleted: accountDeleted,
+    );
+  }
+
+  static Future<void> deleteStoredCareChoices(
+    SharedPreferences prefs,
+    String userId, {
+    required bool accountDeleted,
+  }) async {
+    final key = 'care_consent_v2.$userId';
+    if (!accountDeleted) {
+      final saved = prefs.getString(key);
+      // Account data still exists on the server. Retain the fail-closed
+      // revocation if it has not been acknowledged yet.
+      if (saved != null) {
+        if (jsonDecode(saved) case {'pending': true, 'granted': false}) return;
+      }
+    }
+    if (!await prefs.remove(key)) {
+      throw StateError('Could not remove cached Care choices.');
+    }
+  }
+
   bool _isCurrent(String userId, int revision) =>
       ref.mounted && _userId == userId && _revision == revision;
 

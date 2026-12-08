@@ -17,13 +17,14 @@ class SymptomLoggerCard extends StatelessWidget {
         width: double.infinity,
         padding: const EdgeInsets.all(20),
         decoration: BoxDecoration(
-        color: isDark
-            ? MenoMateTheme.starrySurfaceSage
-            : Theme.of(context).colorScheme.surface,
+          color: isDark
+              ? MenoMateTheme.starrySurfaceSage
+              : Theme.of(context).colorScheme.surface,
           borderRadius: BorderRadius.circular(18),
           boxShadow: [
             BoxShadow(
-              color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.05),
+              color: Theme.of(context).colorScheme.onSurface
+                  .withValues(alpha: 0.05),
               blurRadius: 15,
               offset: const Offset(0, 8),
             ),
@@ -40,11 +41,13 @@ class SymptomLoggerCard extends StatelessWidget {
                     : MenoMateTheme.sakuraSage,
                 borderRadius: BorderRadius.circular(16),
               ),
-              child: Icon(Icons.favorite,
-                  color: isDark
-                      ? MenoMateTheme.starrySageInk
-                      : MenoMateTheme.sakuraSageInk,
-                  size: 28),
+              child: Icon(
+                Icons.favorite,
+                color: isDark
+                    ? MenoMateTheme.starrySageInk
+                    : MenoMateTheme.sakuraSageInk,
+                size: 28,
+              ),
             ),
             const SizedBox(width: 16),
             Expanded(
@@ -52,7 +55,7 @@ class SymptomLoggerCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Log Daily Wellness',
+                    'Log today',
                     style: TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.bold,
@@ -64,13 +67,19 @@ class SymptomLoggerCard extends StatelessWidget {
                     'Track symptoms, mood, and more',
                     style: TextStyle(
                       fontSize: 14,
-                      color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.7),
+                      color: Theme.of(context).colorScheme.onSurface
+                          .withValues(alpha: 0.7),
                     ),
                   ),
                 ],
               ),
             ),
-            Icon(Icons.arrow_forward_ios, size: 16, color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.3)),
+            Icon(
+              Icons.arrow_forward_ios,
+              size: 16,
+              color: Theme.of(context).colorScheme.onSurface
+                  .withValues(alpha: 0.3),
+            ),
           ],
         ),
       ),

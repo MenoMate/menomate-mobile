@@ -71,7 +71,7 @@ final authUserIdProvider = Provider<String?>((ref) {
 /// offline, otherwise null (no path chosen yet). Local rows are always
 /// keyed by this id; no schema change was needed for offline tracking.
 final currentUserIdProvider = Provider<String?>((ref) {
-  final authId = ref.watch(authStateProvider).value?.id;
+  final authId = ref.watch(authUserIdProvider);
   if (authId != null) return authId;
   final offline = ref.watch(offlineModeProvider).value ?? false;
   return offline ? kOfflineUserId : null;

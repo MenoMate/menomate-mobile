@@ -86,6 +86,25 @@ void main() {
         );
         await tester.pumpAndSettle();
 
+        final more = find.text('More symptoms');
+        final extra = find.text('Sleep Difficulty');
+        expect(
+          tester.getTopLeft(find.text('Pain')).dy,
+          lessThan(tester.getTopLeft(find.text('Mood')).dy),
+        );
+        expect(extra, findsNothing);
+        await tester.ensureVisible(more);
+        await tester.tap(more);
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(extra);
+        await tester.tap(extra);
+        await tester.pumpAndSettle();
+        final fewer = find.text('Fewer symptoms');
+        await tester.ensureVisible(fewer);
+        await tester.tap(fewer);
+        await tester.pumpAndSettle();
+        expect(extra, findsWidgets);
+
         // Wellbeing appears before Cycle details
         final wellbeingY = tester.getTopLeft(find.text('WELLBEING')).dy;
         final cycleY = tester.getTopLeft(find.text('Cycle details')).dy;

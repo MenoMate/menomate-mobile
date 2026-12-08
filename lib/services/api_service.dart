@@ -25,6 +25,34 @@ class ApiService {
 
   ApiService(this._dio);
 
+  Future<Map<String, dynamic>> fetchAccountExport() async {
+    try {
+      final response = await _dio.get<Map<String, dynamic>>(
+        '/api/v1/account/export',
+      );
+      final data = response.data;
+      if (data == null ||
+          data['format_version'] != 1 ||
+          data['records'] is! Map) {
+        throw const ServerError('The account export could not be read.');
+      }
+      return data;
+    } on DioException catch (error) {
+      throw mapDioException(error);
+    }
+  }
+
+  Future<void> deleteAccount() async {
+    try {
+      final response = await _dio.delete<void>('/api/v1/account');
+      if (response.statusCode != 204) {
+        throw const ServerError('Account deletion could not be confirmed.');
+      }
+    } on DioException catch (error) {
+      throw mapDioException(error);
+    }
+  }
+
   /// Remote-only transport. Data methods throw typed [ApiError] so
   /// repositories can distinguish no-data from network/auth/server
   /// failures. `null` is returned ONLY for genuine 404 no-data cases.
@@ -177,7 +205,9 @@ class ApiService {
       if (e.response?.statusCode == 409) {
         throw const Conflict('This device identifier is already registered.');
       }
-      throw ServerError(e.response?.data?['detail'] ?? 'Device registration failed.');
+      throw ServerError(
+        e.response?.data?['detail'] ?? 'Device registration failed.',
+      );
     } catch (e) {
       debugPrint('Error registering device: $e');
       throw ServerError('Device registration failed: $e');
