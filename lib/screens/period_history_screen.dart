@@ -24,7 +24,11 @@ class PeriodHistoryScreen extends ConsumerStatefulWidget {
 class _PeriodHistoryScreenState extends ConsumerState<PeriodHistoryScreen> {
   bool _saving = false;
 
-  Future<void> _correct(CycleResponse cycle, {required bool remove}) async {
+  Future<void> _correct(
+    CycleResponse cycle, {
+    required bool remove,
+    required bool isCurrent,
+  }) async {
     if (_saving) return;
     final date = MaterialLocalizations.of(context).formatMediumDate;
     _PeriodDates? dates;
@@ -53,7 +57,8 @@ class _PeriodHistoryScreenState extends ConsumerState<PeriodHistoryScreen> {
     } else {
       dates = await showDialog<_PeriodDates>(
         context: context,
-        builder: (context) => _PeriodDatesDialog(cycle: cycle),
+        builder: (context) =>
+            _PeriodDatesDialog(cycle: cycle, isCurrent: isCurrent),
       );
       if (dates == null) return;
     }
@@ -128,10 +133,11 @@ class _PeriodHistoryScreenState extends ConsumerState<PeriodHistoryScreen> {
     DateTime? currentStart,
     DateFormat date,
   ) {
+    final isCurrent = DateUtils.isSameDay(currentStart, cycle.periodStart);
     final labels = [
-      if (DateUtils.isSameDay(currentStart, cycle.periodStart))
-        'Current cycle started here',
-      if (cycle.periodEnd == null) 'No end date recorded',
+      if (isCurrent) 'Current cycle started here',
+      if (cycle.periodEnd == null)
+        isCurrent ? 'Period ongoing' : 'No end date recorded',
     ];
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
@@ -147,8 +153,11 @@ class _PeriodHistoryScreenState extends ConsumerState<PeriodHistoryScreen> {
           trailing: PopupMenuButton<_PeriodAction>(
             tooltip: 'Period options',
             enabled: !_saving,
-            onSelected: (action) =>
-                _correct(cycle, remove: action == _PeriodAction.remove),
+            onSelected: (action) => _correct(
+              cycle,
+              remove: action == _PeriodAction.remove,
+              isCurrent: isCurrent,
+            ),
             itemBuilder: (context) => const [
               PopupMenuItem(
                 value: _PeriodAction.edit,
@@ -164,8 +173,9 @@ class _PeriodHistoryScreenState extends ConsumerState<PeriodHistoryScreen> {
 }
 
 class _PeriodDatesDialog extends StatefulWidget {
-  const _PeriodDatesDialog({required this.cycle});
+  const _PeriodDatesDialog({required this.cycle, required this.isCurrent});
   final CycleResponse cycle;
+  final bool isCurrent;
 
   @override
   State<_PeriodDatesDialog> createState() => _PeriodDatesDialogState();
@@ -178,10 +188,10 @@ class _PeriodDatesDialogState extends State<_PeriodDatesDialog> {
       : DateUtils.dateOnly(widget.cycle.periodEnd!);
 
   Future<void> _pick({required bool start}) async {
-    final current = start ? _start : _end ?? _start;
+    final current = start ? _start : _end;
     final today = DateUtils.dateOnly(DateTime.now());
     final first = DateTime(1900);
-    final initial = current.isAfter(today) ? today : current;
+    final initial = current?.isAfter(today) == true ? today : current;
     final picked = await showDatePicker(
       context: context,
       initialDate: initial,
@@ -202,6 +212,7 @@ class _PeriodDatesDialogState extends State<_PeriodDatesDialog> {
   @override
   Widget build(BuildContext context) {
     final date = MaterialLocalizations.of(context).formatMediumDate;
+    final endLabel = widget.isCurrent ? 'Ongoing' : 'No end date recorded';
     return AlertDialog(
       scrollable: true,
       title: const Text('Edit period dates'),
@@ -218,8 +229,8 @@ class _PeriodDatesDialogState extends State<_PeriodDatesDialog> {
           ),
           ListTile(
             contentPadding: EdgeInsets.zero,
-            title: const Text('Last day of bleeding'),
-            subtitle: Text(_end == null ? 'No end date' : date(_end!)),
+            title: Text(_end == null ? 'End date' : 'Last day of bleeding'),
+            subtitle: Text(_end == null ? endLabel : date(_end!)),
             trailing: const Icon(Icons.edit_calendar_outlined),
             onTap: () => _pick(start: false),
           ),

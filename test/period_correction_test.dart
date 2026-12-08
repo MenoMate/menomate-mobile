@@ -58,14 +58,36 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.textContaining('No end date recorded'), findsOneWidget);
+    expect(find.textContaining('Period ongoing'), findsOneWidget);
+    await tester.tap(find.byTooltip('Period options'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Edit dates'));
+    await tester.pumpAndSettle();
+    expect(find.text('Ongoing'), findsOneWidget);
+    expect(find.text('Clear end date'), findsNothing);
+    await tester.tap(find.text('End date'));
+    await tester.pumpAndSettle();
+    final picker = tester.widget<DatePickerDialog>(
+      find.byType(DatePickerDialog),
+    );
+    expect(picker.initialDate, isNull);
+    await tester.tap(
+      find.descendant(
+        of: find.byType(DatePickerDialog),
+        matching: find.text('Cancel'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save dates'));
+    await tester.pumpAndSettle();
+    expect((await db.select(db.localCycles).getSingle()).periodEnd, isNull);
     await tester.tap(find.byTooltip('Period options'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Remove'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('No end date recorded'), findsOneWidget);
+    expect(find.textContaining('Period ongoing'), findsOneWidget);
     await tester.tap(find.byTooltip('Period options'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Remove'));
