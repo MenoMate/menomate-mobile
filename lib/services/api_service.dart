@@ -251,6 +251,11 @@ class ApiService {
     } on DioException catch (error) {
       // A retry after a lost response can find the period already gone.
       final response = error.response;
+      if (response?.statusCode == 405) {
+        throw const ServerError(
+          'Period removal requires a server update. This period is still saved.',
+        );
+      }
       final body = response?.data;
       if (response?.statusCode != 404 ||
           body is! Map ||
@@ -264,11 +269,12 @@ class ApiService {
     int serverId, {
     String? periodStart,
     String? periodEnd,
+    bool clearPeriodEnd = false,
   }) async {
     try {
       final data = <String, dynamic>{};
       if (periodStart != null) data['period_start'] = periodStart;
-      if (periodEnd != null) data['period_end'] = periodEnd;
+      if (periodEnd != null || clearPeriodEnd) data['period_end'] = periodEnd;
       final response = await _dio.patch('/api/v1/cycles/$serverId', data: data);
       return CycleResponse.fromJson(response.data);
     } on DioException catch (e) {

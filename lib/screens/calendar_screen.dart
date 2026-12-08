@@ -81,6 +81,16 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
             fontWeight: FontWeight.bold,
           ),
         ),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: TextButton.icon(
+              icon: const Icon(Icons.history_rounded),
+              label: const Text('Period history'),
+              onPressed: () => context.push('/period-history'),
+            ),
+          ),
+        ],
       ),
       body: ThemeAtmosphereBackground(
         child: RefreshIndicator(
@@ -110,14 +120,6 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
                   ),
                 ),
                 const SizedBox(height: 16),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: TextButton.icon(
-                    icon: const Icon(Icons.history_rounded),
-                    label: const Text('Period history'),
-                    onPressed: () => context.push('/period-history'),
-                  ),
-                ),
                 if (_view == CalendarView.month) ...[
                   InputDecorator(
                     decoration: const InputDecoration(

@@ -196,6 +196,7 @@ class FakeApiService extends ApiService {
     int serverId, {
     String? periodStart,
     String? periodEnd,
+    bool clearPeriodEnd = false,
   }) async {
     _guard();
     patchCycleCalls++;
@@ -204,7 +205,7 @@ class FakeApiService extends ApiService {
     final old = serverCycles[i];
     final start = periodStart ?? _iso(old.periodStart);
     final oldEnd = old.periodEnd == null ? null : _iso(old.periodEnd!);
-    final end = periodEnd ?? oldEnd;
+    final end = clearPeriodEnd ? null : periodEnd ?? oldEnd;
     if (end != null && end.compareTo(start) < 0) {
       throw Conflict('period_end cannot be prior to period_start');
     }
@@ -215,7 +216,7 @@ class FakeApiService extends ApiService {
       periodStart: periodStart == null
           ? old.periodStart
           : DateTime.parse(periodStart),
-      periodEnd: periodEnd == null ? old.periodEnd : DateTime.parse(periodEnd),
+      periodEnd: end == null ? null : DateTime.parse(end),
       periodLengthDays: old.periodLengthDays,
       createdAt: old.createdAt,
       updatedAt: now,

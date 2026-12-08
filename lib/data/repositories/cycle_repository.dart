@@ -626,6 +626,7 @@ class CycleRepository {
     required bool remove,
     String? start,
     String? end,
+    bool clearEnd = false,
   }) => _serializeWrite(userId, () async {
     final rows = await _localRows(userId);
     final row = rows
@@ -635,7 +636,7 @@ class CycleRepository {
       throw const Conflict('This period is no longer available.');
     }
     final newStart = start ?? row.periodStart;
-    final newEnd = end ?? row.periodEnd;
+    final newEnd = clearEnd ? null : end ?? row.periodEnd;
     if (!remove) {
       final today = todayIso();
       if (newStart.compareTo(today) > 0 ||
@@ -677,6 +678,7 @@ class CycleRepository {
           serverId,
           periodStart: newStart,
           periodEnd: newEnd,
+          clearPeriodEnd: clearEnd,
         );
       }
     }
@@ -693,7 +695,13 @@ class CycleRepository {
         )..where((t) => t.id.equals(row.id))).write(
           LocalCyclesCompanion(
             periodStart: Value(newStart),
-            periodEnd: Value(newEnd),
+            periodEnd: Value(
+              updated == null
+                  ? newEnd
+                  : updated.periodEnd == null
+                  ? null
+                  : toIsoDate(updated.periodEnd!),
+            ),
             serverId: Value(updated?.id ?? row.serverId),
             syncState: Value(localOnly ? row.syncState : SyncState.synced),
             updatedAt: Value(DateTime.now()),
@@ -704,6 +712,7 @@ class CycleRepository {
         db.predictionCache,
       )..where((t) => t.userId.equals(userId))).go();
     });
+    if (!localOnly) await _refreshPredictionAfterPush(userId);
   });
 
   /// Records the onboarding first period locally as a synced row, matched

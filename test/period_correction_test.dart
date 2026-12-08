@@ -58,12 +58,16 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('No end date recorded'), findsOneWidget);
+    expect(find.textContaining('No end date recorded'), findsOneWidget);
+    await tester.tap(find.byTooltip('Period options'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Remove'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
-    expect(find.text('No end date recorded'), findsOneWidget);
+    expect(find.textContaining('No end date recorded'), findsOneWidget);
+    await tester.tap(find.byTooltip('Period options'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Remove'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Remove period'));
@@ -126,6 +130,42 @@ void main() {
       );
     },
   );
+
+  test('editing a synced period can set and clear its last day', () async {
+    final db = AppDatabase.memory();
+    addTearDown(db.close);
+    final api = FakeApiService();
+    final repo = CycleRepository(db, api);
+    const user = 'user-a';
+    await repo.startPeriod(user, '2026-10-02', localOnly: true);
+    final id = (await repo.loadCyclesLocal(user)).dataOrNull!.single.id;
+    await repo.syncPending(user);
+
+    await repo.correctPeriod(
+      user,
+      id,
+      localOnly: false,
+      remove: false,
+      start: '2026-10-01',
+      end: '2026-10-05',
+    );
+    expect(api.serverCycles.single.periodStart, DateTime(2026, 10, 1));
+    expect(api.serverCycles.single.periodEnd, DateTime(2026, 10, 5));
+    expect(
+      (await db.select(db.localCycles).getSingle()).periodEnd,
+      '2026-10-05',
+    );
+
+    await repo.correctPeriod(
+      user,
+      id,
+      localOnly: false,
+      remove: false,
+      clearEnd: true,
+    );
+    expect(api.serverCycles.single.periodEnd, isNull);
+    expect((await db.select(db.localCycles).getSingle()).periodEnd, isNull);
+  });
 
   test('a stale refresh cannot recreate a removed synced period', () async {
     final db = AppDatabase.memory();
