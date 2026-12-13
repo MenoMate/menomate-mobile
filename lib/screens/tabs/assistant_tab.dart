@@ -218,6 +218,7 @@ class _AssistantTabState extends ConsumerState<AssistantTab> {
                   const SizedBox(height: 12),
                   PeriodTrackerButton(
                     isOngoing: false,
+                    startAlreadyConfirmed: true,
                     onStartSaved: () {
                       if (dialogContext.mounted &&
                           ModalRoute.of(dialogContext)?.isCurrent == true) {

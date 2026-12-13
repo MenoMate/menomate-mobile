@@ -458,6 +458,14 @@ class _HomeTabState extends ConsumerState<HomeTab> {
                                             ),
                                           ),
                                           const SizedBox(height: 2),
+                                          if (cycleData.currentCycleDay !=
+                                                  null &&
+                                              cycleData.latestPeriodStart !=
+                                                  null)
+                                            Text(
+                                              'Cycle started ${DateFormat.MMMd().format(cycleData.latestPeriodStart!)}',
+                                              style: theme.textTheme.bodySmall,
+                                            ),
                                           Text(
                                             periodStatus,
                                             style: TextStyle(
