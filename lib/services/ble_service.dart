@@ -111,6 +111,7 @@ class BleService {
 
   BluetoothCharacteristic? _cmdCharacteristic;
   BluetoothCharacteristic? _statusCharacteristic;
+  bool _heatKeepaliveInFlight = false;
 
   StreamSubscription<List<ScanResult>>? _scanSubscription;
   StreamSubscription<bool>? _isScanningSubscription;
@@ -482,7 +483,7 @@ class BleService {
     final motorBench = _deviceStatus.motorBench;
     await _writeCommand(
       motorBench != null
-          ? MotorBenchStatus.stopCommand
+          ? MotorBenchStatus.stopForVersion(motorBench.version)
           : utf8.encode(jsonEncode({'cmd': 'all_off'})),
       allowDisconnecting: true,
       requireResponse: motorBench != null,
@@ -491,22 +492,69 @@ class BleService {
 
   Future<void> startMotorBench(MotorBenchPattern pattern, int level) async {
     final bench = _deviceStatus.motorBench;
-    if (bench == null || !bench.connected || !bench.motorReady) {
+    if (bench == null ||
+        !bench.connected ||
+        !bench.motorReady ||
+        bench.heat?.selection != null) {
       _setError(
         'Connect a DRV8833 bench prototype with motor control enabled.',
       );
       return;
     }
     await _writeCommand(
-      MotorBenchStatus.startCommand(pattern, level),
+      MotorBenchStatus.startCommand(pattern, level, version: bench.version),
       requireResponse: true,
     );
   }
 
-  /// Keep legacy therapy commands away from the motor-only firmware.
+  Future<void> startHeatBench(HeatBenchSelection selection) async {
+    final bench = _deviceStatus.motorBench;
+    final heat = bench?.heat;
+    if (bench == null ||
+        !bench.connected ||
+        bench.estimatedTemperature == null ||
+        bench.pattern != null ||
+        (bench.faultFlags & 4) != 0 ||
+        heat == null ||
+        !heat.armed ||
+        !heat.cutoffVerified ||
+        heat.selection != null ||
+        (!heat.calibrated && selection != HeatBenchSelection.comparison)) {
+      _setError('Heat bench test is unavailable. Check the cutoff, sensor and USB arming.');
+      return;
+    }
+    await _writeCommand(
+      MotorBenchStatus.startHeatCommand(selection),
+      requireResponse: true,
+    );
+  }
+
+  Future<void> keepHeatBenchAlive() async {
+    final characteristic = _cmdCharacteristic;
+    if (!isConnected ||
+        characteristic == null ||
+        _deviceStatus.motorBench?.heat?.selection == null ||
+        _heatKeepaliveInFlight) {
+      return;
+    }
+    _heatKeepaliveInFlight = true;
+    try {
+      await characteristic.write(
+        MotorBenchStatus.heatKeepalive,
+        withoutResponse: false,
+        timeout: 1,
+      );
+    } catch (e) {
+      debugPrint('[BLE] Heat keepalive missed: $e');
+    } finally {
+      _heatKeepaliveInFlight = false;
+    }
+  }
+
+  /// Keep legacy therapy commands away from the bench-only firmware.
   Future<void> _sendCommand(Map<String, dynamic> commandMap) async {
     if (_deviceStatus.motorBench != null) {
-      _setError('Only vibration bench tests are available on this firmware.');
+      _setError('Use the Device screen to start a bench test.');
       return;
     }
     await _writeCommand(utf8.encode(jsonEncode(commandMap)));
@@ -564,7 +612,7 @@ class BleService {
     required int vibrationIntensity,
   }) async {
     if (_deviceStatus.motorBench != null) {
-      _setError('Therapy control is locked on the motor bench prototype.');
+      _setError('Therapy control is locked on the bench prototype.');
       return;
     }
     if (!isConnected) {

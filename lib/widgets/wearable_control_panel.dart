@@ -10,6 +10,7 @@ class WearableControlPanel extends StatelessWidget {
     this.isBusy = false,
     this.onMotorStart,
     this.onMotorStop,
+    this.onHeatStart,
   });
 
   final bool isConnected;
@@ -17,6 +18,7 @@ class WearableControlPanel extends StatelessWidget {
   final bool isBusy;
   final void Function(MotorBenchPattern, int)? onMotorStart;
   final VoidCallback? onMotorStop;
+  final ValueChanged<HeatBenchSelection>? onHeatStart;
 
   @override
   Widget build(BuildContext context) {
@@ -27,6 +29,7 @@ class WearableControlPanel extends StatelessWidget {
         isBusy: isBusy,
         onStart: onMotorStart,
         onStop: onMotorStop,
+        onHeatStart: onHeatStart,
       );
     }
 
@@ -99,12 +102,14 @@ class _MotorBenchControls extends StatefulWidget {
     required this.isBusy,
     required this.onStart,
     required this.onStop,
+    required this.onHeatStart,
   });
 
   final MotorBenchStatus status;
   final bool isBusy;
   final void Function(MotorBenchPattern, int)? onStart;
   final VoidCallback? onStop;
+  final ValueChanged<HeatBenchSelection>? onHeatStart;
 
   @override
   State<_MotorBenchControls> createState() => _MotorBenchControlsState();
@@ -113,12 +118,16 @@ class _MotorBenchControls extends StatefulWidget {
 class _MotorBenchControlsState extends State<_MotorBenchControls> {
   MotorBenchPattern _pattern = MotorBenchPattern.steady;
   int _level = 1;
+  HeatBenchSelection _heatSelection = HeatBenchSelection.comparison;
 
   @override
   Widget build(BuildContext context) {
     final status = widget.status;
     final active = status.pattern;
-    final canStart = status.motorReady && active == null && !widget.isBusy;
+    final heat = status.heat;
+    final heatActive = heat?.selection != null;
+    final idle = active == null && !heatActive && !widget.isBusy;
+    final canStart = status.motorReady && idle;
     final temperature = status.estimatedTemperature;
     final theme = Theme.of(context);
     return Column(
@@ -126,8 +135,10 @@ class _MotorBenchControlsState extends State<_MotorBenchControls> {
       children: [
         Text('Vibration bench test', style: theme.textTheme.titleMedium),
         const SizedBox(height: 8),
-        const Text(
-          'Run the prototype off-body. Phone-controlled heat is locked.',
+        Text(
+          heat == null
+              ? 'Run the prototype off-body. Phone-controlled heat is locked.'
+              : 'Run the prototype off-body with the verified bench setup.',
         ),
         const SizedBox(height: 12),
         Text(
@@ -141,7 +152,8 @@ class _MotorBenchControlsState extends State<_MotorBenchControls> {
         ),
         if (temperature != null)
           Text(
-            'Estimated NTC temperature ${temperature.toStringAsFixed(1)} °C',
+            '${heat?.calibrated == true ? 'Calibrated' : 'Estimated'} '
+            'NTC temperature ${temperature.toStringAsFixed(1)} °C',
           ),
         if ((status.faultFlags & 2) != 0)
           const Text('NTC reading unavailable.'),
@@ -178,19 +190,90 @@ class _MotorBenchControlsState extends State<_MotorBenchControls> {
           ],
         ),
         const SizedBox(height: 12),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            FilledButton(
-              onPressed: canStart && widget.onStart != null
-                  ? () => widget.onStart!(_pattern, _level)
-                  : null,
-              child: const Text('Run for 5 seconds'),
-            ),
-            OutlinedButton(onPressed: widget.onStop, child: const Text('Stop')),
-          ],
+        FilledButton(
+          onPressed: canStart && widget.onStart != null
+              ? () => widget.onStart!(_pattern, _level)
+              : null,
+          child: const Text('Run for 5 seconds'),
         ),
+        if (heat != null) ...[
+          const SizedBox(height: 12),
+          _heatControls(
+            heat,
+            idle,
+            temperature != null,
+            status.faultFlags,
+            theme,
+          ),
+        ],
+        OutlinedButton(onPressed: widget.onStop, child: const Text('Stop')),
+      ],
+    );
+  }
+
+  Widget _heatControls(
+    HeatBenchStatus heat,
+    bool idle,
+    bool sensorValid,
+    int faults,
+    ThemeData theme,
+  ) {
+    final canStart =
+        idle &&
+        sensorValid &&
+        heat.cutoffVerified &&
+        heat.armed &&
+        (faults & 4) == 0 &&
+        widget.onHeatStart != null;
+    final choices = heat.calibrated
+        ? HeatBenchSelection.values
+        : [HeatBenchSelection.comparison];
+    final selection = choices.contains(_heatSelection)
+        ? _heatSelection
+        : HeatBenchSelection.comparison;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('Heater bench test', style: theme.textTheme.titleMedium),
+        const SizedBox(height: 8),
+        if (heat.selection != null)
+          Text(
+            'Target ${heat.target} °C · ${heat.outputOn ? 'Heater on' : 'Heater resting'}',
+          )
+        else if (!heat.cutoffVerified)
+          const Text('Heat locked until the independent cutoff is verified.')
+        else if (!heat.armed)
+          const Text(
+            'Heat is locked for this connection. Send q over USB to arm a heat bench session.',
+          )
+        else if (!heat.calibrated)
+          const Text(
+            'Only the 37 °C thermometer comparison is available until calibration is verified.',
+          ),
+        if (heat.armed) ...[
+          const SizedBox(height: 8),
+          const Text(
+            'Keep this screen open and watch the contact thermometer.',
+          ),
+          Wrap(
+            spacing: 8,
+            children: [
+              for (final choice in choices)
+                ChoiceChip(
+                  label: Text(choice.label),
+                  selected: choice == selection,
+                  onSelected: canStart
+                      ? (_) => setState(() => _heatSelection = choice)
+                      : null,
+                ),
+            ],
+          ),
+          FilledButton(
+            onPressed: canStart ? () => widget.onHeatStart!(selection) : null,
+            child: const Text('Start heat test'),
+          ),
+        ],
       ],
     );
   }

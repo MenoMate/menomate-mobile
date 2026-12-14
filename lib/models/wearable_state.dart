@@ -92,16 +92,61 @@ enum MotorBenchPattern {
   final String label;
 }
 
-/// Versioned, motor-only DRV8833 bench protocol. Each packet fits a 23-byte MTU.
-class MotorBenchStatus {
-  static const _header = [0x4d, 0x4d, 1];
-  static const stopCommand = [..._header, 0];
+enum HeatBenchSelection {
+  low(1, 35, '35 °C'),
+  medium(2, 37, '37 °C'),
+  high(3, 39, '39 °C'),
+  comparison(4, 37, '37 °C comparison');
 
-  static List<int> startCommand(MotorBenchPattern pattern, int level) {
+  const HeatBenchSelection(this.wireValue, this.target, this.label);
+  final int wireValue;
+  final int target;
+  final String label;
+}
+
+class HeatBenchStatus {
+  const HeatBenchStatus({
+    required this.cutoffVerified,
+    required this.calibrated,
+    required this.armed,
+    required this.outputOn,
+    required this.selection,
+    required this.target,
+  });
+
+  final bool cutoffVerified;
+  final bool calibrated;
+  final bool armed;
+  final bool outputOn;
+  final HeatBenchSelection? selection;
+  final int? target;
+}
+
+/// Versioned DRV8833 bench protocol. Each packet fits a 23-byte MTU.
+class MotorBenchStatus {
+  static const _magic = [0x4d, 0x4d];
+  static const stopCommand = [..._magic, 1, 0];
+  static const heatKeepalive = [..._magic, 2, 3];
+
+  static List<int> stopForVersion(int version) => [..._magic, version, 0];
+
+  static List<int> startCommand(
+    MotorBenchPattern pattern,
+    int level, {
+    int version = 1,
+  }) {
     if (level < 1 || level > 3) throw RangeError.range(level, 1, 3);
-    return [..._header, 1, pattern.wireValue, level];
+    return [..._magic, version, 1, pattern.wireValue, level];
   }
 
+  static List<int> startHeatCommand(HeatBenchSelection selection) => [
+    ..._magic,
+    2,
+    2,
+    selection.wireValue,
+  ];
+
+  final int version;
   final bool connected;
   final bool motorReady;
   final bool motorOutputOn;
@@ -110,8 +155,10 @@ class MotorBenchStatus {
   final int duty;
   final double? estimatedTemperature;
   final int faultFlags;
+  final HeatBenchStatus? heat;
 
   const MotorBenchStatus({
+    this.version = 1,
     required this.connected,
     required this.motorReady,
     required this.motorOutputOn,
@@ -120,13 +167,16 @@ class MotorBenchStatus {
     required this.duty,
     required this.estimatedTemperature,
     required this.faultFlags,
+    this.heat,
   });
 
   static MotorBenchStatus? decode(List<int> bytes) {
-    if (bytes.length != 10 ||
-        bytes[0] != _header[0] ||
-        bytes[1] != _header[1] ||
-        bytes[2] != _header[2] ||
+    if (bytes.length < 3 || bytes[0] != _magic[0] || bytes[1] != _magic[1]) {
+      return null;
+    }
+    final version = bytes[2];
+    if (!((version == 1 && bytes.length == 10) ||
+            (version == 2 && bytes.length == 13)) ||
         bytes[4] < 0 ||
         bytes[4] > MotorBenchPattern.values.length ||
         bytes[5] < 1 ||
@@ -135,7 +185,26 @@ class MotorBenchStatus {
     }
     final flags = bytes[3];
     final temperature = (bytes[7] | (bytes[8] << 8)).toSigned(16);
+    HeatBenchStatus? heat;
+    if (version == 2) {
+      final heatFlags = bytes[10];
+      final selection = bytes[11];
+      if (selection < 0 || selection > HeatBenchSelection.values.length) {
+        return null;
+      }
+      heat = HeatBenchStatus(
+        cutoffVerified: (heatFlags & 1) != 0,
+        calibrated: (heatFlags & 2) != 0,
+        armed: (heatFlags & 4) != 0,
+        outputOn: (heatFlags & 8) != 0,
+        selection: selection == 0
+            ? null
+            : HeatBenchSelection.values[selection - 1],
+        target: selection == 0 ? null : bytes[12],
+      );
+    }
     return MotorBenchStatus(
+      version: version,
       connected: (flags & 1) != 0,
       motorReady: (flags & 2) != 0,
       motorOutputOn: (flags & 4) != 0,
@@ -144,6 +213,7 @@ class MotorBenchStatus {
       duty: bytes[6],
       estimatedTemperature: (flags & 8) == 0 ? null : temperature / 100,
       faultFlags: bytes[9],
+      heat: heat,
     );
   }
 }
@@ -175,7 +245,8 @@ class WearableDeviceStatus {
   factory WearableDeviceStatus.fromMotorBench(MotorBenchStatus status) {
     return WearableDeviceStatus(
       isConnected: status.connected,
-      isPowerOn: status.pattern != null,
+      isPowerOn: status.pattern != null || status.heat?.selection != null,
+      isHeaterActive: status.heat?.outputOn ?? false,
       isMotorActive: status.motorOutputOn,
       motorBench: status,
     );

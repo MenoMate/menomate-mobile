@@ -1,9 +1,195 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:menomate_mobile/models/wearable_state.dart';
+import 'package:menomate_mobile/providers/wearable_config_provider.dart';
+import 'package:menomate_mobile/screens/device_screen.dart';
+import 'package:menomate_mobile/services/ble_service.dart';
 import 'package:menomate_mobile/widgets/wearable_control_panel.dart';
 
+class _TestConfig extends WearableConfigNotifier {
+  @override
+  WearableConfigState build() => const WearableConfigState();
+}
+
+class _HeatBenchFake extends BleService {
+  final updates = StreamController<WearableDeviceStatus>.broadcast();
+  WearableDeviceStatus snapshot = _status(0);
+  int heartbeats = 0;
+
+  static WearableDeviceStatus _status(int selection) {
+    return WearableDeviceStatus.fromMotorBench(
+      MotorBenchStatus.decode([
+        0x4d,
+        0x4d,
+        2,
+        11,
+        0,
+        1,
+        0,
+        0x74,
+        0x0e,
+        0,
+        5,
+        selection,
+        selection == 0 ? 0 : 37,
+      ])!,
+    );
+  }
+
+  @override
+  WearableDeviceStatus get deviceStatus => snapshot;
+
+  @override
+  Stream<WearableDeviceStatus> get deviceStatusStream async* {
+    yield snapshot;
+    yield* updates.stream;
+  }
+
+  @override
+  Future<void> startHeatBench(HeatBenchSelection selection) async {
+    snapshot = _status(selection.wireValue);
+    updates.add(snapshot);
+  }
+
+  @override
+  Future<void> keepHeatBenchAlive() async => heartbeats++;
+
+  @override
+  void dispose() {
+    updates.close();
+    super.dispose();
+  }
+}
+
 void main() {
+  testWidgets(
+    'leaving the foreground stops heater keepalives without resuming them',
+    (tester) async {
+      final service = _HeatBenchFake();
+      addTearDown(service.dispose);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            bleServiceProvider.overrideWithValue(service),
+            bleConnectionStatusProvider.overrideWith(
+              (_) => Stream.value(BleConnectionStatus.connected),
+            ),
+            wearableConfigProvider.overrideWith(_TestConfig.new),
+          ],
+          child: const MaterialApp(home: DeviceScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final start = find.text('Start heat test');
+      await tester.scrollUntilVisible(start, 150);
+      await tester.ensureVisible(start);
+      await tester.pumpAndSettle();
+      await tester.tap(start);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 550));
+      expect(service.heartbeats, 1);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pump(const Duration(seconds: 2));
+      expect(service.heartbeats, 1);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump(const Duration(seconds: 1));
+      expect(service.heartbeats, 1);
+    },
+  );
+
+  test('version 2 reports heat capability, target and commanded output', () {
+    final bench = MotorBenchStatus.decode([
+      0x4d,
+      0x4d,
+      2,
+      11,
+      0,
+      1,
+      0,
+      0x74,
+      0x0e,
+      0,
+      13,
+      4,
+      37,
+    ])!;
+    expect(bench.heat?.armed, isTrue);
+    expect(bench.heat?.cutoffVerified, isTrue);
+    expect(bench.heat?.calibrated, isFalse);
+    expect(bench.heat?.selection, HeatBenchSelection.comparison);
+    expect(bench.heat?.target, 37);
+    expect(WearableDeviceStatus.fromMotorBench(bench).isHeaterActive, isTrue);
+    expect(MotorBenchStatus.startHeatCommand(HeatBenchSelection.comparison), [
+      0x4d,
+      0x4d,
+      2,
+      2,
+      4,
+    ]);
+    expect(MotorBenchStatus.heatKeepalive, [0x4d, 0x4d, 2, 3]);
+    expect(MotorBenchStatus.stopForVersion(2), [0x4d, 0x4d, 2, 0]);
+  });
+
+  testWidgets('heat requires local arming and calibration gates the presets', (
+    tester,
+  ) async {
+    HeatBenchSelection? sent;
+
+    Future<void> pump({required int flags, int active = 0}) async {
+      final bench = MotorBenchStatus.decode([
+        0x4d,
+        0x4d,
+        2,
+        11,
+        0,
+        1,
+        0,
+        0x74,
+        0x0e,
+        0,
+        flags,
+        active,
+        active == 0 ? 0 : 37,
+      ])!;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: WearableControlPanel(
+                isConnected: true,
+                status: WearableDeviceStatus.fromMotorBench(bench),
+                onHeatStart: (selection) => sent = selection,
+                onMotorStart: (_, _) {},
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    await pump(flags: 1);
+    expect(find.text('Start heat test'), findsNothing);
+    expect(find.textContaining('Send q over USB'), findsOneWidget);
+    await pump(flags: 5);
+    expect(find.text('35 °C'), findsNothing);
+    final start = find.text('Start heat test');
+    await tester.ensureVisible(start);
+    await tester.tap(start);
+    expect(sent, HeatBenchSelection.comparison);
+    await pump(flags: 7);
+    expect(find.text('35 °C'), findsOneWidget);
+    expect(find.text('39 °C'), findsOneWidget);
+    await pump(flags: 13, active: 4);
+    expect(find.text('Target 37 °C · Heater on'), findsOneWidget);
+    final motorStart = tester.widget<FilledButton>(
+      find.widgetWithText(FilledButton, 'Run for 5 seconds'),
+    );
+    expect(motorStart.onPressed, isNull);
+  });
+
   test('decodes a motor-only status and encodes default-MTU commands', () {
     final status = MotorBenchStatus.decode([
       0x4d,

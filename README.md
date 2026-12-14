@@ -14,7 +14,7 @@ MenoMate Mobile is designed with an **offline-first** architecture. Users can lo
 - **Deterministic Daily Insight**: Evidence-based daily insights and actionable suggestions powered by an internal, fully offline deterministic library.
 - **MenoMate Care** — Online wellness chat with red-flag handling and optional saved-record personalization.
 - **Health Context & Treatment Tracking**: Dedicated profile management for medical background, chronic conditions, and active medications.
-- **Prototype Wearable (BLE)** — Discovery, connection status, and short vibration bench tests on compatible DRV8833 firmware. Phone-controlled heating remains locked.
+- **Prototype Wearable (BLE)** — Discovery, connection status, short vibration tests, and USB-armed off-body heater tests on compatible DRV8833 firmware.
 - **Local Reminders** — Daily check-ins and upcoming-period reminders use Android notification permissions and scheduling settings.
 - **Visual Themes** — Sakura (light) and Starry Night (dark).
 
@@ -41,7 +41,7 @@ MenoMate Mobile is designed with an **offline-first** architecture. Users can lo
 
 ### Responsibility Boundaries
 1. **Predictions and observations** — Core computes cycle forecasts. Mobile caches those forecasts and calculates observed summaries from local records.
-2. **Care and wearable controls** — Care provides wellness guidance. Vibration bench testing is available from the Device screen on compatible firmware. Care cannot start a bench test.
+2. **Care and wearable controls** — Care provides wellness guidance. Bench testing is available from the Device screen on compatible firmware. Care cannot start a bench test.
 3. **BLE Protocol Isolation**: All Bluetooth UUIDs, packet structures, and characteristic operations reside strictly within the device service layer — UI screens never manipulate raw BLE bytes directly.
 
 ---
@@ -78,7 +78,8 @@ MenoMate Mobile is designed with an **offline-first** architecture. Users can lo
 - The Device screen connects directly to the ESP32 prototype over BLE for discovery, pairing, and connection status.
 - Legacy firmware remains status-only. The DRV8833 motor bench firmware reports its capability separately.
 - For an off-body motor test, send `l` from the wearable's USB Serial Monitor, then scan and connect in the Device screen within 60 seconds. Select a pattern and intensity, then run a five-second vibration session. Test Stop and disconnect before repeating. Sending `l` again is required to reopen discovery after disconnect.
-- Phone-controlled heating remains locked. This USB-armed bench interface is separate from production wearable controls.
+- For an off-body heater check, use a verified physical cutoff and a contact thermometer. Send `q` over USB, reconnect from **Device**, and start the **37 °C comparison**. Keep the Device screen open during heating. The regular temperature presets are locked until the firmware's NTC calibration is verified.
+- The firmware stops heat on disconnect or loss of app keepalive, in addition to its local shutdown checks. This is a USB-armed bench interface. Care and production actuation stay gated.
 
 ### F. Care Privacy
 - Online Care may send the current message and earlier messages you wrote in the active chat to the external AI provider.
