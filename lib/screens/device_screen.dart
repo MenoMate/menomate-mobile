@@ -15,6 +15,22 @@ class DeviceScreen extends ConsumerStatefulWidget {
 }
 
 class _DeviceScreenState extends ConsumerState<DeviceScreen> {
+  Future<void> _startMotorBench(MotorBenchPattern pattern, int level) async {
+    try {
+      await ref.read(bleServiceProvider).startMotorBench(pattern, level);
+    } catch (_) {
+      // BleService exposes the command error through bleErrorProvider.
+    }
+  }
+
+  Future<void> _stopMotorBench() async {
+    try {
+      await ref.read(bleServiceProvider).allOff();
+    } catch (_) {
+      // BleService exposes the command error through bleErrorProvider.
+    }
+  }
+
   Future<void> _connectDiscovered(DiscoveredWearable item) async {
     final bleService = ref.read(bleServiceProvider);
     await bleService.connect(item.device);
@@ -36,6 +52,7 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
         ref.watch(discoveredWearablesProvider).value ??
         bleService.discoveredDevices;
     final error = ref.watch(bleErrorProvider).value ?? bleService.errorMessage;
+    final isBusy = ref.watch(bleIsBusyProvider).value ?? bleService.isBusy;
     final deviceStatus =
         ref.watch(wearableStatusProvider).value ?? bleService.deviceStatus;
     final config = ref.watch(wearableConfigProvider);
@@ -257,6 +274,9 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
                   child: WearableControlPanel(
                     isConnected: isConnected,
                     status: deviceStatus,
+                    isBusy: isBusy,
+                    onMotorStart: _startMotorBench,
+                    onMotorStop: _stopMotorBench,
                   ),
                 ),
                 const SizedBox(height: 16),

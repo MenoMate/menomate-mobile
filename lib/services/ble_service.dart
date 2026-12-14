@@ -306,6 +306,7 @@ class BleService {
   /// Connect to a selected BLE peripheral.
   Future<void> connect(BluetoothDevice device) async {
     if (kIsWeb) return;
+    if (_isBusy || isConnected) return;
 
     _ensureAdapterSubscription();
     try {
@@ -318,7 +319,9 @@ class BleService {
 
       await _connectionSubscription?.cancel();
       _connectionSubscription = device.connectionState.listen((state) {
-        if (state == BluetoothConnectionState.disconnected) {
+        if (_connectedDevice == device &&
+            _connectionStatus == BleConnectionStatus.connected &&
+            state == BluetoothConnectionState.disconnected) {
           _handleDisconnected();
         }
       });
@@ -340,7 +343,9 @@ class BleService {
       }
 
       if (targetService == null) {
-        throw Exception('MenoMate GATT service ($serviceUuid) not found on device.');
+        throw Exception(
+          'MenoMate GATT service ($serviceUuid) not found on device.',
+        );
       }
 
       _cmdCharacteristic = null;
@@ -360,21 +365,37 @@ class BleService {
       }
 
       await _statusSubscription?.cancel();
-      await _statusCharacteristic!.setNotifyValue(true);
-      _statusSubscription = _statusCharacteristic!.onValueReceived.listen((bytes) {
-        _handleStatusBytes(bytes);
+      final statusCharacteristic = _statusCharacteristic!;
+      _statusSubscription = statusCharacteristic.onValueReceived.listen((
+        bytes,
+      ) {
+        if (_connectedDevice == device) _handleStatusBytes(bytes);
       });
+      await statusCharacteristic.setNotifyValue(true);
 
       // Read initial device status (source of truth on connect)
-      final initialBytes = await _statusCharacteristic!.read();
+      final initialBytes = await statusCharacteristic.read();
+      if (_connectedDevice != device || !device.isConnected) {
+        throw StateError('Wearable disconnected during setup.');
+      }
       _handleStatusBytes(initialBytes);
 
       _setConnectionStatus(BleConnectionStatus.connected);
       _setIsBusy(false);
-      debugPrint('[BLE] Successfully connected and subscribed to MenoMate wearable.');
+      debugPrint(
+        '[BLE] Successfully connected and subscribed to MenoMate wearable.',
+      );
     } catch (e) {
       debugPrint('[BLE] Connection error: $e');
-      _setError(_friendlyBleError(e, fallback: 'Could not connect to wearable. Make sure it is powered on and nearby.'));
+      _setError(
+        _friendlyBleError(
+          e,
+          fallback: 'Could not connect to wearable. Make sure it is powered on and nearby.',
+        ),
+      );
+      try {
+        await device.disconnect();
+      } catch (_) {}
       _handleDisconnected();
     }
   }
@@ -415,11 +436,16 @@ class BleService {
     _setConnectionStatus(BleConnectionStatus.disconnected);
     _setDeviceStatus(const WearableDeviceStatus(isConnected: false));
     _setIsBusy(false);
-    debugPrint('[BLE] Device disconnected. Actuators reset to safe OFF state.');
+    debugPrint('[BLE] Device disconnected. Local status cleared.');
   }
 
   void _handleStatusBytes(List<int> bytes) {
     if (bytes.isEmpty) return;
+    final motorBench = MotorBenchStatus.decode(bytes);
+    if (motorBench != null) {
+      _setDeviceStatus(WearableDeviceStatus.fromMotorBench(motorBench));
+      return;
+    }
     try {
       final jsonString = utf8.decode(bytes);
       final dynamic decoded = jsonDecode(jsonString);
@@ -453,12 +479,50 @@ class BleService {
 
   /// Emergency / Master ALL OFF command: {"cmd":"all_off"}
   Future<void> allOff() async {
-    await _sendCommand({'cmd': 'all_off'});
+    final motorBench = _deviceStatus.motorBench;
+    await _writeCommand(
+      motorBench != null
+          ? MotorBenchStatus.stopCommand
+          : utf8.encode(jsonEncode({'cmd': 'all_off'})),
+      allowDisconnecting: true,
+      requireResponse: motorBench != null,
+    );
   }
 
-  /// Sends a raw JSON command map to the ESP32 Command Characteristic.
+  Future<void> startMotorBench(MotorBenchPattern pattern, int level) async {
+    final bench = _deviceStatus.motorBench;
+    if (bench == null || !bench.connected || !bench.motorReady) {
+      _setError(
+        'Connect a DRV8833 bench prototype with motor control enabled.',
+      );
+      return;
+    }
+    await _writeCommand(
+      MotorBenchStatus.startCommand(pattern, level),
+      requireResponse: true,
+    );
+  }
+
+  /// Keep legacy therapy commands away from the motor-only firmware.
   Future<void> _sendCommand(Map<String, dynamic> commandMap) async {
-    if (!isConnected || _cmdCharacteristic == null) {
+    if (_deviceStatus.motorBench != null) {
+      _setError('Only vibration bench tests are available on this firmware.');
+      return;
+    }
+    await _writeCommand(utf8.encode(jsonEncode(commandMap)));
+  }
+
+  Future<void> _writeCommand(
+    List<int> bytes, {
+    bool allowDisconnecting = false,
+    bool requireResponse = false,
+  }) async {
+    final characteristic = _cmdCharacteristic;
+    final canWrite =
+        isConnected ||
+        (allowDisconnecting &&
+            _connectionStatus == BleConnectionStatus.disconnecting);
+    if (!canWrite || characteristic == null) {
       _setError('Wearable device is not connected.');
       return;
     }
@@ -467,22 +531,19 @@ class BleService {
       _setIsBusy(true);
       _clearError();
 
-      final jsonStr = jsonEncode(commandMap);
-      final bytes = utf8.encode(jsonStr);
       final useWithoutResponse =
-          _cmdCharacteristic!.properties.writeWithoutResponse;
+          !requireResponse && characteristic.properties.writeWithoutResponse;
 
-      await _cmdCharacteristic!.write(
-        bytes,
-        withoutResponse: useWithoutResponse,
-      );
-      debugPrint('[BLE CMD TX] $jsonStr');
+      await characteristic.write(bytes, withoutResponse: useWithoutResponse);
     } catch (e) {
       debugPrint('[BLE CMD ERROR] $e');
       final msg = e.toString().toLowerCase();
       final isDisconnectedErr =
-          msg.contains('fbp-code: 6') || msg.contains('device is not connected');
-      _setError(_friendlyBleError(e, fallback: 'Command failed. Please try again.'));
+          msg.contains('fbp-code: 6') ||
+          msg.contains('device is not connected');
+      _setError(
+        _friendlyBleError(e, fallback: 'Command failed. Please try again.'),
+      );
       if (isDisconnectedErr) {
         _handleDisconnected();
       }
@@ -502,6 +563,10 @@ class BleService {
     required String vibrationMode,
     required int vibrationIntensity,
   }) async {
+    if (_deviceStatus.motorBench != null) {
+      _setError('Therapy control is locked on the motor bench prototype.');
+      return;
+    }
     if (!isConnected) {
       _setError('Wearable not connected.');
       return;
@@ -521,7 +586,8 @@ class BleService {
     WearableMotorMode motorMode;
     if (vibrationMode.toLowerCase() == 'wave') {
       motorMode = WearableMotorMode.wave;
-    } else if (vibrationIntensity > 0 || vibrationMode.toLowerCase() == 'steady') {
+    } else if (vibrationIntensity > 0 ||
+        vibrationMode.toLowerCase() == 'steady') {
       motorMode = WearableMotorMode.steady;
     } else {
       motorMode = WearableMotorMode.off;

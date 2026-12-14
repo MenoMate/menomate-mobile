@@ -7,13 +7,29 @@ class WearableControlPanel extends StatelessWidget {
     super.key,
     required this.isConnected,
     required this.status,
+    this.isBusy = false,
+    this.onMotorStart,
+    this.onMotorStop,
   });
 
   final bool isConnected;
   final WearableDeviceStatus status;
+  final bool isBusy;
+  final void Function(MotorBenchPattern, int)? onMotorStart;
+  final VoidCallback? onMotorStop;
 
   @override
   Widget build(BuildContext context) {
+    final bench = status.motorBench;
+    if (isConnected && bench?.connected == true) {
+      return _MotorBenchControls(
+        status: bench!,
+        isBusy: isBusy,
+        onStart: onMotorStart,
+        onStop: onMotorStop,
+      );
+    }
+
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final hasStatus = isConnected && status.rawJson != null;
@@ -71,6 +87,109 @@ class WearableControlPanel extends StatelessWidget {
           leading: const Icon(Icons.vibration),
           title: const Text('Vibration'),
           subtitle: hasStatus ? Text(status.motorMode.label) : null,
+        ),
+      ],
+    );
+  }
+}
+
+class _MotorBenchControls extends StatefulWidget {
+  const _MotorBenchControls({
+    required this.status,
+    required this.isBusy,
+    required this.onStart,
+    required this.onStop,
+  });
+
+  final MotorBenchStatus status;
+  final bool isBusy;
+  final void Function(MotorBenchPattern, int)? onStart;
+  final VoidCallback? onStop;
+
+  @override
+  State<_MotorBenchControls> createState() => _MotorBenchControlsState();
+}
+
+class _MotorBenchControlsState extends State<_MotorBenchControls> {
+  MotorBenchPattern _pattern = MotorBenchPattern.steady;
+  int _level = 1;
+
+  @override
+  Widget build(BuildContext context) {
+    final status = widget.status;
+    final active = status.pattern;
+    final canStart = status.motorReady && active == null && !widget.isBusy;
+    final temperature = status.estimatedTemperature;
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('Vibration bench test', style: theme.textTheme.titleMedium),
+        const SizedBox(height: 8),
+        const Text(
+          'Run the prototype off-body. Phone-controlled heat is locked.',
+        ),
+        const SizedBox(height: 12),
+        Text(
+          !status.motorReady
+              ? 'Motor unavailable. Check the wearable over USB.'
+              : active == null
+              ? 'Motor off'
+              : '${active.label} running · Level ${status.level}'
+                    '${status.motorOutputOn ? '' : ' · Pause'}',
+          style: theme.textTheme.bodyMedium,
+        ),
+        if (temperature != null)
+          Text(
+            'Estimated NTC temperature ${temperature.toStringAsFixed(1)} °C',
+          ),
+        if ((status.faultFlags & 2) != 0)
+          const Text('NTC reading unavailable.'),
+        if ((status.faultFlags & 4) != 0)
+          const Text('Heater fault recorded. Check the USB log.'),
+        const SizedBox(height: 12),
+        Text('Pattern', style: theme.textTheme.labelLarge),
+        Wrap(
+          spacing: 8,
+          children: [
+            for (final pattern in MotorBenchPattern.values)
+              ChoiceChip(
+                label: Text(pattern.label),
+                selected: _pattern == pattern,
+                onSelected: canStart
+                    ? (_) => setState(() => _pattern = pattern)
+                    : null,
+              ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Text('Intensity', style: theme.textTheme.labelLarge),
+        Wrap(
+          spacing: 8,
+          children: [
+            for (final level in [1, 2, 3])
+              ChoiceChip(
+                label: Text('Level $level'),
+                selected: _level == level,
+                onSelected: canStart
+                    ? (_) => setState(() => _level = level)
+                    : null,
+              ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            FilledButton(
+              onPressed: canStart && widget.onStart != null
+                  ? () => widget.onStart!(_pattern, _level)
+                  : null,
+              child: const Text('Run for 5 seconds'),
+            ),
+            OutlinedButton(onPressed: widget.onStop, child: const Text('Stop')),
+          ],
         ),
       ],
     );
