@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,58 +14,11 @@ class DeviceScreen extends ConsumerStatefulWidget {
   ConsumerState<DeviceScreen> createState() => _DeviceScreenState();
 }
 
-class _DeviceScreenState extends ConsumerState<DeviceScreen>
-    with WidgetsBindingObserver {
-  Timer? _heatHeartbeat;
-  bool _keepHeatForeground = false;
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addObserver(this);
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed) _cancelHeatHeartbeat();
-  }
-
-  void _cancelHeatHeartbeat() {
-    _keepHeatForeground = false;
-    _heatHeartbeat?.cancel();
-    _heatHeartbeat = null;
-  }
-
-  void _updateHeatHeartbeat(WearableDeviceStatus? status) {
-    if (!_keepHeatForeground ||
-        status?.isConnected != true ||
-        status?.motorBench?.heat?.selection == null) {
-      _heatHeartbeat?.cancel();
-      _heatHeartbeat = null;
-      if (status?.isConnected != true) _keepHeatForeground = false;
-      return;
-    }
-    _heatHeartbeat ??= Timer.periodic(const Duration(milliseconds: 500), (_) {
-      if (!mounted || ModalRoute.of(context)?.isCurrent == false) {
-        _cancelHeatHeartbeat();
-        return;
-      }
-      unawaited(ref.read(bleServiceProvider).keepHeatBenchAlive());
-    });
-  }
-
-  @override
-  void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    _cancelHeatHeartbeat();
-    super.dispose();
-  }
-
+class _DeviceScreenState extends ConsumerState<DeviceScreen> {
   Future<void> _startHeatBench(
     HeatBenchSelection selection, {
     int? customTarget,
   }) async {
-    _keepHeatForeground = true;
     try {
       final ble = ref.read(bleServiceProvider);
       if (customTarget == null) {
@@ -76,7 +27,7 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen>
         await ble.startCustomHeatBench(customTarget);
       }
     } catch (_) {
-      _cancelHeatHeartbeat();
+      // BleService exposes the command error through bleErrorProvider.
     }
   }
 
@@ -89,7 +40,6 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen>
   }
 
   Future<void> _stopMotorBench() async {
-    _cancelHeatHeartbeat();
     try {
       await ref.read(bleServiceProvider).allOff();
     } catch (_) {
@@ -109,9 +59,6 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen>
 
   @override
   Widget build(BuildContext context) {
-    ref.listen(wearableStatusProvider, (_, next) {
-      _updateHeatHeartbeat(next.value);
-    });
     final colorScheme = Theme.of(context).colorScheme;
     final bleService = ref.watch(bleServiceProvider);
     final status =

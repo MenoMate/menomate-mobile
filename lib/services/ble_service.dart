@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -112,6 +113,8 @@ class BleService {
   BluetoothCharacteristic? _cmdCharacteristic;
   BluetoothCharacteristic? _statusCharacteristic;
   bool _heatKeepaliveInFlight = false;
+  Timer? _heatHeartbeat;
+  AppLifecycleListener? _heatLifecycle;
 
   StreamSubscription<List<ScanResult>>? _scanSubscription;
   StreamSubscription<bool>? _isScanningSubscription;
@@ -161,6 +164,7 @@ class BleService {
   }
 
   void _setConnectionStatus(BleConnectionStatus status) {
+    if (status != BleConnectionStatus.connected) _cancelHeatHeartbeat();
     _connectionStatus = status;
     _connectionStatusController.add(status);
   }
@@ -480,6 +484,7 @@ class BleService {
 
   /// Emergency / Master ALL OFF command: {"cmd":"all_off"}
   Future<void> allOff() async {
+    _cancelHeatHeartbeat();
     final motorBench = _deviceStatus.motorBench;
     await _writeCommand(
       motorBench != null
@@ -537,12 +542,50 @@ class BleService {
       _setError('Custom heat requires the current firmware and a target between 35 and 42 °C.');
       return;
     }
-    await _writeCommand(
-      selection == HeatBenchSelection.custom
-          ? MotorBenchStatus.startCustomHeatCommand(customTarget!)
-          : MotorBenchStatus.startHeatCommand(selection, version: bench.version),
-      requireResponse: true,
+    beginHeatHeartbeat();
+    try {
+      await _writeCommand(
+        selection == HeatBenchSelection.custom
+            ? MotorBenchStatus.startCustomHeatCommand(customTarget!)
+            : MotorBenchStatus.startHeatCommand(selection, version: bench.version),
+        requireResponse: true,
+      );
+    } catch (_) {
+      _cancelHeatHeartbeat();
+      rethrow;
+    }
+  }
+
+  @protected
+  void beginHeatHeartbeat() {
+    _cancelHeatHeartbeat();
+    final binding = WidgetsBinding.instance;
+    if (binding.lifecycleState != AppLifecycleState.resumed) return;
+    _heatLifecycle = AppLifecycleListener(
+      binding: binding,
+      onStateChange: (state) {
+        if (state != AppLifecycleState.resumed) _cancelHeatHeartbeat();
+      },
     );
+    var seenActiveSession = false;
+    _heatHeartbeat = Timer.periodic(const Duration(milliseconds: 500), (timer) {
+      final status = deviceStatus;
+      if (!status.isConnected) {
+        _cancelHeatHeartbeat();
+      } else if (status.motorBench?.heat?.selection != null) {
+        seenActiveSession = true;
+        unawaited(keepHeatBenchAlive());
+      } else if (seenActiveSession || timer.tick >= 3) {
+        _cancelHeatHeartbeat();
+      }
+    });
+  }
+
+  void _cancelHeatHeartbeat() {
+    _heatHeartbeat?.cancel();
+    _heatHeartbeat = null;
+    _heatLifecycle?.dispose();
+    _heatLifecycle = null;
   }
 
   Future<void> keepHeatBenchAlive() async {
@@ -669,6 +712,7 @@ class BleService {
   }
 
   void dispose() {
+    _cancelHeatHeartbeat();
     _adapterSubscription?.cancel();
     _scanSubscription?.cancel();
     _isScanningSubscription?.cancel();

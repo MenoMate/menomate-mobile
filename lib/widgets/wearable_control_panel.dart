@@ -266,7 +266,7 @@ class _MotorBenchControlsState extends State<_MotorBenchControls> {
         if (heat.armed) ...[
           const SizedBox(height: 8),
           const Text(
-            'Keep this screen open and watch the contact thermometer.',
+            'Keep MenoMate in the foreground and watch the contact thermometer.',
           ),
           Wrap(
             spacing: 8,

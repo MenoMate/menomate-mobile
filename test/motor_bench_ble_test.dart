@@ -52,6 +52,7 @@ class _HeatBenchFake extends BleService {
   Future<void> startHeatBench(HeatBenchSelection selection) async {
     snapshot = _status(selection.wireValue);
     updates.add(snapshot);
+    beginHeatHeartbeat();
   }
 
   @override
@@ -154,10 +155,12 @@ void main() {
   });
 
   testWidgets(
-    'leaving the foreground stops heater keepalives without resuming them',
+    'keepalives survive route changes and stop when the app backgrounds',
     (tester) async {
       final service = _HeatBenchFake();
+      final navigator = GlobalKey<NavigatorState>();
       addTearDown(service.dispose);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
@@ -167,7 +170,7 @@ void main() {
             ),
             wearableConfigProvider.overrideWith(_TestConfig.new),
           ],
-          child: const MaterialApp(home: DeviceScreen()),
+          child: MaterialApp(navigatorKey: navigator, home: const DeviceScreen()),
         ),
       );
       await tester.pumpAndSettle();
@@ -179,12 +182,24 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 550));
       expect(service.heartbeats, 1);
+      unawaited(navigator.currentState!.pushReplacement<void, void>(
+        MaterialPageRoute(builder: (_) => const Scaffold(body: Text('Other page'))),
+      ));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 550));
+      expect(find.byType(DeviceScreen), findsNothing);
+      expect(service.heartbeats, greaterThan(1));
+      final beforeBackground = service.heartbeats;
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
       await tester.pump(const Duration(seconds: 2));
-      expect(service.heartbeats, 1);
+      expect(service.heartbeats, beforeBackground);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.pump(const Duration(seconds: 1));
-      expect(service.heartbeats, 1);
+      expect(service.heartbeats, beforeBackground);
     },
   );
 
