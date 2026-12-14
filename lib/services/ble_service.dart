@@ -507,7 +507,13 @@ class BleService {
     );
   }
 
-  Future<void> startHeatBench(HeatBenchSelection selection) async {
+  Future<void> startHeatBench(HeatBenchSelection selection) =>
+      _startHeatBench(selection);
+
+  Future<void> startCustomHeatBench(int target) =>
+      _startHeatBench(HeatBenchSelection.custom, customTarget: target);
+
+  Future<void> _startHeatBench(HeatBenchSelection selection, {int? customTarget}) async {
     final bench = _deviceStatus.motorBench;
     final heat = bench?.heat;
     if (bench == null ||
@@ -523,24 +529,36 @@ class BleService {
       _setError('Heat bench test is unavailable. Check the cutoff, sensor and USB arming.');
       return;
     }
+    if (selection == HeatBenchSelection.custom &&
+        (bench.version < 3 ||
+            customTarget == null ||
+            customTarget < MotorBenchStatus.minCustomHeat ||
+            customTarget > MotorBenchStatus.maxCustomHeat)) {
+      _setError('Custom heat requires the current firmware and a target between 35 and 42 °C.');
+      return;
+    }
     await _writeCommand(
-      MotorBenchStatus.startHeatCommand(selection),
+      selection == HeatBenchSelection.custom
+          ? MotorBenchStatus.startCustomHeatCommand(customTarget!)
+          : MotorBenchStatus.startHeatCommand(selection, version: bench.version),
       requireResponse: true,
     );
   }
 
   Future<void> keepHeatBenchAlive() async {
     final characteristic = _cmdCharacteristic;
+    final bench = _deviceStatus.motorBench;
     if (!isConnected ||
         characteristic == null ||
-        _deviceStatus.motorBench?.heat?.selection == null ||
+        bench == null ||
+        bench.heat?.selection == null ||
         _heatKeepaliveInFlight) {
       return;
     }
     _heatKeepaliveInFlight = true;
     try {
       await characteristic.write(
-        MotorBenchStatus.heatKeepalive,
+        MotorBenchStatus.heatKeepaliveForVersion(bench.version),
         withoutResponse: false,
         timeout: 1,
       );

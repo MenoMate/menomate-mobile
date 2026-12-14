@@ -65,6 +65,94 @@ class _HeatBenchFake extends BleService {
 }
 
 void main() {
+  test('matches preset labels to the firmware and bounds custom commands', () {
+    expect(HeatBenchSelection.medium.labelForVersion(2), '37 °C');
+    expect(HeatBenchSelection.high.labelForVersion(2), '39 °C');
+    expect(HeatBenchSelection.medium.labelForVersion(3), '38 °C');
+    expect(HeatBenchSelection.high.labelForVersion(3), '42 °C');
+    expect(MotorBenchStatus.startCustomHeatCommand(35), [0x4d, 0x4d, 3, 4, 35]);
+    expect(MotorBenchStatus.startCustomHeatCommand(42), [0x4d, 0x4d, 3, 4, 42]);
+    expect(() => MotorBenchStatus.startCustomHeatCommand(34), throwsRangeError);
+    expect(() => MotorBenchStatus.startCustomHeatCommand(43), throwsRangeError);
+    expect(MotorBenchStatus.heatKeepaliveForVersion(3), [0x4d, 0x4d, 3, 3]);
+    final bench = MotorBenchStatus.decode([
+      0x4d,
+      0x4d,
+      3,
+      11,
+      0,
+      1,
+      0,
+      0x74,
+      0x0e,
+      0,
+      15,
+      5,
+      42,
+    ])!;
+    expect(bench.heat?.selection, HeatBenchSelection.custom);
+    expect(bench.heat?.target, 42);
+  });
+
+  testWidgets('only armed calibrated version 3 exposes the bounded slider', (
+    tester,
+  ) async {
+    int? sentTarget;
+    Future<void> pump(int version, int heatFlags) async {
+      final bench = MotorBenchStatus.decode([
+        0x4d,
+        0x4d,
+        version,
+        11,
+        0,
+        1,
+        0,
+        0x74,
+        0x0e,
+        0,
+        heatFlags,
+        0,
+        0,
+      ])!;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: WearableControlPanel(
+                isConnected: true,
+                status: WearableDeviceStatus.fromMotorBench(bench),
+                onHeatStart: (_) {},
+                onCustomHeatStart: (target) => sentTarget = target,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    await pump(2, 7);
+    expect(find.text('Custom'), findsNothing);
+    await pump(3, 5);
+    expect(find.text('Custom'), findsNothing);
+    await pump(3, 3);
+    expect(find.text('Custom'), findsNothing);
+    await pump(3, 7);
+    final custom = find.text('Custom');
+    await tester.ensureVisible(custom);
+    await tester.tap(custom);
+    await tester.pump();
+    final slider = tester.widget<Slider>(find.byType(Slider));
+    expect(slider.min, 35);
+    expect(slider.max, 42);
+    expect(slider.divisions, 7);
+    slider.onChanged!(42);
+    await tester.pump();
+    final start = find.text('Start heat test');
+    await tester.ensureVisible(start);
+    await tester.tap(start);
+    expect(sentTarget, 42);
+  });
+
   testWidgets(
     'leaving the foreground stops heater keepalives without resuming them',
     (tester) async {

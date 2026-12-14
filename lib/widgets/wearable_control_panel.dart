@@ -11,6 +11,7 @@ class WearableControlPanel extends StatelessWidget {
     this.onMotorStart,
     this.onMotorStop,
     this.onHeatStart,
+    this.onCustomHeatStart,
   });
 
   final bool isConnected;
@@ -19,6 +20,7 @@ class WearableControlPanel extends StatelessWidget {
   final void Function(MotorBenchPattern, int)? onMotorStart;
   final VoidCallback? onMotorStop;
   final ValueChanged<HeatBenchSelection>? onHeatStart;
+  final ValueChanged<int>? onCustomHeatStart;
 
   @override
   Widget build(BuildContext context) {
@@ -30,6 +32,7 @@ class WearableControlPanel extends StatelessWidget {
         onStart: onMotorStart,
         onStop: onMotorStop,
         onHeatStart: onHeatStart,
+        onCustomHeatStart: onCustomHeatStart,
       );
     }
 
@@ -103,6 +106,7 @@ class _MotorBenchControls extends StatefulWidget {
     required this.onStart,
     required this.onStop,
     required this.onHeatStart,
+    required this.onCustomHeatStart,
   });
 
   final MotorBenchStatus status;
@@ -110,6 +114,7 @@ class _MotorBenchControls extends StatefulWidget {
   final void Function(MotorBenchPattern, int)? onStart;
   final VoidCallback? onStop;
   final ValueChanged<HeatBenchSelection>? onHeatStart;
+  final ValueChanged<int>? onCustomHeatStart;
 
   @override
   State<_MotorBenchControls> createState() => _MotorBenchControlsState();
@@ -119,6 +124,7 @@ class _MotorBenchControlsState extends State<_MotorBenchControls> {
   MotorBenchPattern _pattern = MotorBenchPattern.steady;
   int _level = 1;
   HeatBenchSelection _heatSelection = HeatBenchSelection.comparison;
+  int _customTarget = 38;
 
   @override
   Widget build(BuildContext context) {
@@ -227,6 +233,12 @@ class _MotorBenchControlsState extends State<_MotorBenchControls> {
         widget.onHeatStart != null;
     final choices = heat.calibrated
         ? HeatBenchSelection.values
+              .where(
+                (choice) =>
+                    choice != HeatBenchSelection.custom ||
+                    widget.status.version >= 3,
+              )
+              .toList()
         : [HeatBenchSelection.comparison];
     final selection = choices.contains(_heatSelection)
         ? _heatSelection
@@ -261,7 +273,7 @@ class _MotorBenchControlsState extends State<_MotorBenchControls> {
             children: [
               for (final choice in choices)
                 ChoiceChip(
-                  label: Text(choice.label),
+                  label: Text(choice.labelForVersion(widget.status.version)),
                   selected: choice == selection,
                   onSelected: canStart
                       ? (_) => setState(() => _heatSelection = choice)
@@ -269,8 +281,32 @@ class _MotorBenchControlsState extends State<_MotorBenchControls> {
                 ),
             ],
           ),
+          if (selection == HeatBenchSelection.custom) ...[
+            Text(
+              'Custom target $_customTarget °C',
+              style: theme.textTheme.labelLarge,
+            ),
+            Slider(
+              value: _customTarget.toDouble(),
+              min: MotorBenchStatus.minCustomHeat.toDouble(),
+              max: MotorBenchStatus.maxCustomHeat.toDouble(),
+              divisions:
+                  MotorBenchStatus.maxCustomHeat -
+                  MotorBenchStatus.minCustomHeat,
+              label: '$_customTarget °C',
+              onChanged: canStart
+                  ? (value) => setState(() => _customTarget = value.round())
+                  : null,
+            ),
+          ],
           FilledButton(
-            onPressed: canStart ? () => widget.onHeatStart!(selection) : null,
+            onPressed: !canStart
+                ? null
+                : selection == HeatBenchSelection.custom
+                ? widget.onCustomHeatStart == null
+                      ? null
+                      : () => widget.onCustomHeatStart!(_customTarget)
+                : () => widget.onHeatStart!(selection),
             child: const Text('Start heat test'),
           ),
         ],

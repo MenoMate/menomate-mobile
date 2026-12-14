@@ -63,10 +63,18 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen>
     super.dispose();
   }
 
-  Future<void> _startHeatBench(HeatBenchSelection selection) async {
+  Future<void> _startHeatBench(
+    HeatBenchSelection selection, {
+    int? customTarget,
+  }) async {
     _keepHeatForeground = true;
     try {
-      await ref.read(bleServiceProvider).startHeatBench(selection);
+      final ble = ref.read(bleServiceProvider);
+      if (customTarget == null) {
+        await ble.startHeatBench(selection);
+      } else {
+        await ble.startCustomHeatBench(customTarget);
+      }
     } catch (_) {
       _cancelHeatHeartbeat();
     }
@@ -339,6 +347,10 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen>
                     onMotorStart: _startMotorBench,
                     onMotorStop: _stopMotorBench,
                     onHeatStart: _startHeatBench,
+                    onCustomHeatStart: (target) => _startHeatBench(
+                      HeatBenchSelection.custom,
+                      customTarget: target,
+                    ),
                   ),
                 ),
                 const SizedBox(height: 16),

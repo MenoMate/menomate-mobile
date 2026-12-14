@@ -96,12 +96,19 @@ enum HeatBenchSelection {
   low(1, 35, '35 °C'),
   medium(2, 37, '37 °C'),
   high(3, 39, '39 °C'),
-  comparison(4, 37, '37 °C comparison');
+  comparison(4, 37, '37 °C comparison'),
+  custom(5, 38, 'Custom');
 
   const HeatBenchSelection(this.wireValue, this.target, this.label);
   final int wireValue;
   final int target;
   final String label;
+
+  String labelForVersion(int version) {
+    if (version >= 3 && this == medium) return '38 °C';
+    if (version >= 3 && this == high) return '42 °C';
+    return label;
+  }
 }
 
 class HeatBenchStatus {
@@ -127,6 +134,8 @@ class MotorBenchStatus {
   static const _magic = [0x4d, 0x4d];
   static const stopCommand = [..._magic, 1, 0];
   static const heatKeepalive = [..._magic, 2, 3];
+  static const minCustomHeat = 35;
+  static const maxCustomHeat = 42;
 
   static List<int> stopForVersion(int version) => [..._magic, version, 0];
 
@@ -139,11 +148,27 @@ class MotorBenchStatus {
     return [..._magic, version, 1, pattern.wireValue, level];
   }
 
-  static List<int> startHeatCommand(HeatBenchSelection selection) => [
+  static List<int> startHeatCommand(
+    HeatBenchSelection selection, {
+    int version = 2,
+  }) {
+    if (selection == HeatBenchSelection.custom) {
+      throw ArgumentError('A custom target needs an explicit temperature.');
+    }
+    return [..._magic, version, 2, selection.wireValue];
+  }
+
+  static List<int> startCustomHeatCommand(int target) {
+    if (target < minCustomHeat || target > maxCustomHeat) {
+      throw RangeError.range(target, minCustomHeat, maxCustomHeat);
+    }
+    return [..._magic, 3, 4, target];
+  }
+
+  static List<int> heatKeepaliveForVersion(int version) => [
     ..._magic,
-    2,
-    2,
-    selection.wireValue,
+    version,
+    3,
   ];
 
   final int version;
@@ -176,7 +201,7 @@ class MotorBenchStatus {
     }
     final version = bytes[2];
     if (!((version == 1 && bytes.length == 10) ||
-            (version == 2 && bytes.length == 13)) ||
+            ((version == 2 || version == 3) && bytes.length == 13)) ||
         bytes[4] < 0 ||
         bytes[4] > MotorBenchPattern.values.length ||
         bytes[5] < 1 ||
@@ -186,10 +211,11 @@ class MotorBenchStatus {
     final flags = bytes[3];
     final temperature = (bytes[7] | (bytes[8] << 8)).toSigned(16);
     HeatBenchStatus? heat;
-    if (version == 2) {
+    if (version >= 2) {
       final heatFlags = bytes[10];
       final selection = bytes[11];
-      if (selection < 0 || selection > HeatBenchSelection.values.length) {
+      final maxSelection = version == 2 ? 4 : HeatBenchSelection.values.length;
+      if (selection < 0 || selection > maxSelection) {
         return null;
       }
       heat = HeatBenchStatus(
