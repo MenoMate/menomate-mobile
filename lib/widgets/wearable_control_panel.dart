@@ -169,8 +169,6 @@ class _MotorBenchControlsState extends State<_MotorBenchControls> {
     final active = status.pattern;
     final heat = status.heat;
     final heatActive = heat?.selection != null;
-    final bothActive = heatActive && active != null;
-    final showCombinedStops = status.supportsIndividualStops && bothActive;
     final idle = active == null && !heatActive && !widget.isBusy;
     final canStart =
         status.motorReady &&
@@ -184,21 +182,7 @@ class _MotorBenchControlsState extends State<_MotorBenchControls> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (showCombinedStops) ...[
-          Wrap(
-            spacing: 8,
-            runSpacing: 4,
-            children: [
-              FilledButton.tonal(
-                onPressed: widget.onStopHeat,
-                child: const Text('Stop heat'),
-              ),
-              FilledButton.tonal(
-                onPressed: widget.onStopVibration,
-                child: const Text('Stop vibration'),
-              ),
-            ],
-          ),
+        if (status.supportsIndividualStops && heatActive && active != null) ...[
           OutlinedButton(
             onPressed: widget.onStop,
             child: const Text('Stop both'),
@@ -234,16 +218,11 @@ class _MotorBenchControlsState extends State<_MotorBenchControls> {
             status.faultFlags,
             theme,
           ),
-          if (!status.supportsIndividualStops && !idle) ...[
+          if (!status.supportsIndividualStops && !idle)
             OutlinedButton(
               onPressed: widget.onStop,
-              child: Text(bothActive ? 'Stop both' : 'Stop'),
+              child: Text(heatActive && active != null ? 'Stop both' : 'Stop'),
             ),
-            if (bothActive)
-              const Text(
-                'Update the wearable firmware for separate Stop controls.',
-              ),
-          ],
           const Divider(height: 28),
         ],
         Text(
@@ -309,19 +288,18 @@ class _MotorBenchControlsState extends State<_MotorBenchControls> {
           ],
         ),
         const SizedBox(height: 12),
-        if (!showCombinedStops)
-          if (status.supportsIndividualStops && active != null)
-            FilledButton.tonal(
-              onPressed: widget.onStopVibration,
-              child: const Text('Stop vibration'),
-            )
-          else
-            FilledButton(
-              onPressed: canStart && widget.onStart != null
-                  ? () => widget.onStart!(_pattern, _level)
-                  : null,
-              child: Text(wearable ? 'Start vibration' : 'Run for 5 seconds'),
-            ),
+        if (status.supportsIndividualStops && active != null)
+          FilledButton.tonal(
+            onPressed: widget.onStopVibration,
+            child: const Text('Stop vibration'),
+          )
+        else
+          FilledButton(
+            onPressed: canStart && widget.onStart != null
+                ? () => widget.onStart!(_pattern, _level)
+                : null,
+            child: Text(wearable ? 'Start vibration' : 'Run for 5 seconds'),
+          ),
         if (!wearable && heat != null) ...[
           const SizedBox(height: 12),
           _heatControls(
@@ -443,14 +421,12 @@ class _MotorBenchControlsState extends State<_MotorBenchControls> {
                   : null,
             ),
           ],
-          if (widget.status.supportsIndividualStops &&
-              heat.selection != null) ...[
-            if (widget.status.pattern == null)
-              FilledButton.tonal(
-                onPressed: widget.onStopHeat,
-                child: const Text('Stop heat'),
-              ),
-          ] else
+          if (widget.status.supportsIndividualStops && heat.selection != null)
+            FilledButton.tonal(
+              onPressed: widget.onStopHeat,
+              child: const Text('Stop heat'),
+            )
+          else
             FilledButton(
               onPressed: !canStart
                   ? null
