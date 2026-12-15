@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import 'package:permission_handler/permission_handler.dart';
 
+import '../models/therapy.dart';
 import '../models/wearable_state.dart';
 
 // ---------- Riverpod Providers ----------
@@ -53,6 +54,11 @@ final bleIsBusyProvider = StreamProvider<bool>((ref) {
 });
 
 /// Holds the last error message, if any.
+final wearableSessionReviewProvider =
+    StreamProvider<List<WearableSessionRecord>>((ref) {
+      return ref.watch(bleServiceProvider).sessionReviewStream;
+    });
+
 final bleErrorProvider = StreamProvider<String?>((ref) {
   final service = ref.watch(bleServiceProvider);
   return service.errorStream;
@@ -61,6 +67,37 @@ final bleErrorProvider = StreamProvider<String?>((ref) {
 // ---------- BleService Implementation ----------
 
 class BleService {
+  final _sessionReviews = <WearableSessionRecord>[];
+  final _sessionReviewUpdates =
+      StreamController<List<WearableSessionRecord>>.broadcast();
+  (DateTime, MotorBenchStatus)? _observedSession;
+
+  Stream<List<WearableSessionRecord>> get sessionReviewStream async* {
+    yield List.unmodifiable(_sessionReviews);
+    yield* _sessionReviewUpdates.stream;
+  }
+
+  void dismissSessionReview(WearableSessionRecord session) {
+    _sessionReviews.remove(session);
+    _sessionReviewUpdates.add(List.unmodifiable(_sessionReviews));
+  }
+
+  void _finishSessionReview({required bool interrupted}) {
+    final active = _observedSession;
+    if (active == null) return;
+    _observedSession = null;
+    final now = DateTime.now();
+    _sessionReviews.add(
+      WearableSessionRecord(
+        startedAt: active.$1,
+        endedAt: now.isBefore(active.$1) ? active.$1 : now,
+        status: active.$2,
+        interrupted: interrupted,
+      ),
+    );
+    _sessionReviewUpdates.add(List.unmodifiable(_sessionReviews));
+  }
+
   // --- Custom GATT UUIDs ---
   static const String serviceUuid = '00000001-e099-4d24-a5e9-1152a2818987';
   static const String commandCharUuid = '00000002-e099-4d24-a5e9-1152a2818987';
@@ -431,6 +468,26 @@ class BleService {
   }
 
   /// Disconnect cleanly from the wearable.
+  Future<void> connectSaved(String deviceId) async {
+    if (await requestPermissions()) {
+      await connect(BluetoothDevice.fromId(deviceId));
+    }
+  }
+
+  Future<bool> forgetSaved(String deviceId) async {
+    await disconnect();
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return true;
+    try {
+      final device = BluetoothDevice.fromId(deviceId);
+      if (await device.bondState.first == BluetoothBondState.bonded) {
+        await device.removeBond();
+      }
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<void> disconnect() async {
     if (kIsWeb || _connectedDevice == null) {
       _handleDisconnected();
@@ -454,6 +511,7 @@ class BleService {
   }
 
   void _handleDisconnected() {
+    _finishSessionReview(interrupted: true);
     _statusSubscription?.cancel();
     _statusSubscription = null;
     _connectionSubscription?.cancel();
@@ -473,6 +531,17 @@ class BleService {
     if (bytes.isEmpty) return;
     final motorBench = MotorBenchStatus.decode(bytes);
     if (motorBench != null) {
+      if (motorBench.version >= 4) {
+        if (motorBench.connected &&
+            _activeWearableSession(motorBench) &&
+            motorBench.heat?.selection != HeatBenchSelection.comparison) {
+          _observedSession ??= (DateTime.now(), motorBench);
+        } else {
+          _finishSessionReview(
+            interrupted: !motorBench.connected || motorBench.faultFlags != 0,
+          );
+        }
+      }
       _setDeviceStatus(WearableDeviceStatus.fromMotorBench(motorBench));
       return;
     }
@@ -862,6 +931,7 @@ class BleService {
     _connectionSubscription?.cancel();
     _statusSubscription?.cancel();
 
+    _sessionReviewUpdates.close();
     _connectionStatusController.close();
     _deviceStatusController.close();
     _discoveredDevicesController.close();

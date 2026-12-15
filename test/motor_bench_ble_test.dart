@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:menomate_mobile/models/therapy.dart';
 import 'package:menomate_mobile/models/wearable_state.dart';
 import 'package:menomate_mobile/providers/wearable_config_provider.dart';
 import 'package:menomate_mobile/screens/device_screen.dart';
@@ -70,6 +71,40 @@ class _HeatBenchFake extends BleService {
 }
 
 void main() {
+  test(
+    'saved sessions report confirmed settings and optional pain ratings',
+    () {
+      final status = MotorBenchStatus.decode([
+        0x4d,
+        0x4d,
+        5,
+        11,
+        0,
+        1,
+        0,
+        0x74,
+        0x0e,
+        0,
+        15,
+        5,
+        38,
+      ])!;
+      final started = DateTime.utc(2026, 12, 15, 12);
+      final session = WearableSessionRecord(
+        startedAt: started,
+        endedAt: started.add(const Duration(minutes: 5)),
+        status: status,
+        interrupted: false,
+      );
+      final body = session.toJson(helped: true, painBefore: 6, painAfter: 0);
+      expect(body['target_temperature_c'], 38);
+      expect(body['noticed_improvement'], true);
+      expect(body['pain_before'], 6);
+      expect(body['pain_after'], 0);
+      expect(session.toJson().containsKey('pain_before'), false);
+    },
+  );
+
   testWidgets('revoking the Android session stops screen-off renewals', (
     tester,
   ) async {
