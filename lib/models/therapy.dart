@@ -87,6 +87,7 @@ class TherapySessionResponse {
   final int? painBefore;
   final int? painAfter;
   final String? feedback;
+  final bool? noticedImprovement;
   final DateTime createdAt;
 
   TherapySessionResponse({
@@ -102,6 +103,7 @@ class TherapySessionResponse {
     this.painBefore,
     this.painAfter,
     this.feedback,
+    this.noticedImprovement,
     required this.createdAt,
   });
 
@@ -121,6 +123,7 @@ class TherapySessionResponse {
       painBefore: json['pain_before'] as int?,
       painAfter: json['pain_after'] as int?,
       feedback: json['feedback'] as String?,
+      noticedImprovement: json['noticed_improvement'] as bool?,
       createdAt: DateTime.parse(json['created_at']),
     );
   }
