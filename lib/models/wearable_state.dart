@@ -104,10 +104,26 @@ enum HeatBenchSelection {
   final int target;
   final String label;
 
+  int? presetTargetForVersion(int version) {
+    if (version < 3) return null;
+    return switch (this) {
+      low => 36,
+      medium => 38,
+      high => 41,
+      comparison || custom => null,
+    };
+  }
+
   String labelForVersion(int version) {
-    if (version >= 3 && this == medium) return '38 °C';
-    if (version >= 3 && this == high) return '42 °C';
-    return label;
+    final preset = presetTargetForVersion(version);
+    if (preset == null) return label;
+    final name = switch (this) {
+      low => 'Low',
+      medium => 'Mid',
+      high => 'High',
+      _ => throw StateError('Only normal heat can have a preset target.'),
+    };
+    return '$name · $preset °C';
   }
 }
 
@@ -155,14 +171,16 @@ class MotorBenchStatus {
     if (selection == HeatBenchSelection.custom) {
       throw ArgumentError('A custom target needs an explicit temperature.');
     }
+    final preset = selection.presetTargetForVersion(version);
+    if (preset != null) return startCustomHeatCommand(preset, version: version);
     return [..._magic, version, 2, selection.wireValue];
   }
 
-  static List<int> startCustomHeatCommand(int target) {
+  static List<int> startCustomHeatCommand(int target, {int version = 3}) {
     if (target < minCustomHeat || target > maxCustomHeat) {
       throw RangeError.range(target, minCustomHeat, maxCustomHeat);
     }
-    return [..._magic, 3, 4, target];
+    return [..._magic, version, 4, target];
   }
 
   static List<int> heatKeepaliveForVersion(int version) => [

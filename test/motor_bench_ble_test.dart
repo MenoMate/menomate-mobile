@@ -69,8 +69,21 @@ void main() {
   test('matches preset labels to the firmware and bounds custom commands', () {
     expect(HeatBenchSelection.medium.labelForVersion(2), '37 °C');
     expect(HeatBenchSelection.high.labelForVersion(2), '39 °C');
-    expect(HeatBenchSelection.medium.labelForVersion(3), '38 °C');
-    expect(HeatBenchSelection.high.labelForVersion(3), '42 °C');
+    const presets = {
+      HeatBenchSelection.low: (36, 'Low · 36 °C'),
+      HeatBenchSelection.medium: (38, 'Mid · 38 °C'),
+      HeatBenchSelection.high: (41, 'High · 41 °C'),
+    };
+    for (final entry in presets.entries) {
+      final (target, label) = entry.value;
+      expect(entry.key.labelForVersion(3), label);
+      expect(MotorBenchStatus.startHeatCommand(entry.key, version: 3), [
+        0x4d, 0x4d, 3, 4, target,
+      ]);
+    }
+    expect(MotorBenchStatus.startHeatCommand(HeatBenchSelection.high), [
+      0x4d, 0x4d, 2, 2, 3,
+    ]);
     expect(MotorBenchStatus.startCustomHeatCommand(35), [0x4d, 0x4d, 3, 4, 35]);
     expect(MotorBenchStatus.startCustomHeatCommand(42), [0x4d, 0x4d, 3, 4, 42]);
     expect(() => MotorBenchStatus.startCustomHeatCommand(34), throwsRangeError);

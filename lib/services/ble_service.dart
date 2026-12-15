@@ -546,7 +546,7 @@ class BleService {
     try {
       await _writeCommand(
         selection == HeatBenchSelection.custom
-            ? MotorBenchStatus.startCustomHeatCommand(customTarget!)
+            ? MotorBenchStatus.startCustomHeatCommand(customTarget!, version: bench.version)
             : MotorBenchStatus.startHeatCommand(selection, version: bench.version),
         requireResponse: true,
       );
