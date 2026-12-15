@@ -293,11 +293,10 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Therapy history'), findsOneWidget);
-      expect(find.text('Heat 41 °C · Vibration pulse 70%'), findsOneWidget);
-      expect(
-        find.text('7 min · Pain 8/10 → 4/10 · Felt just right'),
-        findsOneWidget,
-      );
+      expect(find.text('Heat + vibration session'), findsOneWidget);
+      expect(find.textContaining('7 min'), findsOneWidget);
+      expect(find.text('Heat 41 °C · Pulse vibration, 70%'), findsOneWidget);
+      expect(find.text('Pain 8/10 → 4/10 · Felt just right'), findsOneWidget);
     });
   });
 }

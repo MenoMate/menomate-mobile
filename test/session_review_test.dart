@@ -216,10 +216,9 @@ void main() {
       expect(find.text('Yes, save'), findsNothing);
       expect(find.text('No, save'), findsNothing);
       expect(find.text('Save without feedback'), findsNothing);
-      expect(
-        find.text('4 min · Heat 38 °C · Vibration wave (level 2)'),
-        findsOneWidget,
-      );
+      expect(find.text('Heat + vibration session'), findsOneWidget);
+      expect(find.textContaining('4 min'), findsOneWidget);
+      expect(find.text('Heat 38 °C · Wave vibration, Level 2'), findsOneWidget);
       expect(find.text('Did it help?'), findsOneWidget);
       expect(find.text('Save session'), findsOneWidget);
       expect(find.text('Discard session'), findsOneWidget);
@@ -248,8 +247,10 @@ void main() {
 
       expect(find.text('Session saved'), findsOneWidget);
       expect(ble.dismissCalls, 1);
-      expect(find.text('Heat 38 °C · Vibration wave 85%'), findsOneWidget);
-      expect(find.text('4 min · Helped'), findsOneWidget);
+      expect(find.text('Heat + vibration session'), findsOneWidget);
+      expect(find.textContaining('4 min'), findsOneWidget);
+      expect(find.text('Heat 38 °C · Wave vibration, Level 2'), findsOneWidget);
+      expect(find.text('Helped'), findsOneWidget);
     },
   );
 
@@ -262,7 +263,9 @@ void main() {
       await tester.pumpWidget(_buildScreen(ble: ble, api: api, signedIn: true));
       await tester.pumpAndSettle();
 
-      expect(find.text('4 min · Settings not reported'), findsOneWidget);
+      expect(find.text('Wearable session'), findsOneWidget);
+      expect(find.textContaining('4 min'), findsOneWidget);
+      expect(find.text('Settings unavailable'), findsOneWidget);
 
       await tester.tap(find.widgetWithText(ChoiceChip, 'No'));
       await tester.pumpAndSettle();

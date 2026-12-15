@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -16,6 +18,8 @@ class WearableControlPanel extends StatelessWidget {
     this.onStopVibration,
     this.onHeatStart,
     this.onCustomHeatStart,
+    this.activeSessionStartedAt,
+    this.clock,
   });
 
   final bool isConnected;
@@ -27,6 +31,8 @@ class WearableControlPanel extends StatelessWidget {
   final VoidCallback? onStopVibration;
   final ValueChanged<HeatBenchSelection>? onHeatStart;
   final ValueChanged<int>? onCustomHeatStart;
+  final DateTime? activeSessionStartedAt;
+  final DateTime Function()? clock;
 
   @override
   Widget build(BuildContext context) {
@@ -53,6 +59,8 @@ class WearableControlPanel extends StatelessWidget {
         onStopVibration: onStopVibration,
         onHeatStart: onHeatStart,
         onCustomHeatStart: onCustomHeatStart,
+        activeSessionStartedAt: activeSessionStartedAt,
+        clock: clock,
       );
     }
 
@@ -119,6 +127,86 @@ class WearableControlPanel extends StatelessWidget {
   }
 }
 
+class _ActiveSessionTimerBanner extends StatefulWidget {
+  const _ActiveSessionTimerBanner({required this.startedAt, this.clock});
+
+  final DateTime startedAt;
+  final DateTime Function()? clock;
+
+  @override
+  State<_ActiveSessionTimerBanner> createState() =>
+      _ActiveSessionTimerBannerState();
+}
+
+class _ActiveSessionTimerBannerState extends State<_ActiveSessionTimerBanner>
+    with WidgetsBindingObserver {
+  Timer? _ticker;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      setState(() {});
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _ticker?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final now = (widget.clock ?? DateTime.now)();
+    final elapsed = now.difference(widget.startedAt);
+    final totalSecs = elapsed.inSeconds < 0 ? 0 : elapsed.inSeconds;
+    final mins = (totalSecs ~/ 60).toString().padLeft(2, '0');
+    final secs = (totalSecs % 60).toString().padLeft(2, '0');
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: scheme.primary.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: scheme.primary.withValues(alpha: 0.25)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        child: Row(
+          children: [
+            Icon(Icons.timer_outlined, size: 18, color: scheme.primary),
+            const SizedBox(width: 8),
+            const Expanded(
+              child: Text(
+                'Active session',
+                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+              ),
+            ),
+            Text(
+              '$mins:$secs',
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.bold,
+                color: scheme.primary,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _MotorBenchControls extends StatefulWidget {
   const _MotorBenchControls({
     required this.status,
@@ -129,6 +217,8 @@ class _MotorBenchControls extends StatefulWidget {
     required this.onStopVibration,
     required this.onHeatStart,
     required this.onCustomHeatStart,
+    this.activeSessionStartedAt,
+    this.clock,
   });
 
   final MotorBenchStatus status;
@@ -139,6 +229,8 @@ class _MotorBenchControls extends StatefulWidget {
   final VoidCallback? onStopVibration;
   final ValueChanged<HeatBenchSelection>? onHeatStart;
   final ValueChanged<int>? onCustomHeatStart;
+  final DateTime? activeSessionStartedAt;
+  final DateTime Function()? clock;
 
   @override
   State<_MotorBenchControls> createState() => _MotorBenchControlsState();
@@ -182,6 +274,13 @@ class _MotorBenchControlsState extends State<_MotorBenchControls> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (widget.activeSessionStartedAt != null) ...[
+          _ActiveSessionTimerBanner(
+            startedAt: widget.activeSessionStartedAt!,
+            clock: widget.clock,
+          ),
+          const SizedBox(height: 12),
+        ],
         if (status.supportsIndividualStops && heatActive && active != null) ...[
           OutlinedButton(
             onPressed: widget.onStop,

@@ -59,6 +59,10 @@ final wearableSessionReviewProvider =
       return ref.watch(bleServiceProvider).sessionReviewStream;
     });
 
+final activeWearableSessionStartProvider = StreamProvider<DateTime?>((ref) {
+  return ref.watch(bleServiceProvider).activeSessionStartStream;
+});
+
 final bleErrorProvider = StreamProvider<String?>((ref) {
   final service = ref.watch(bleServiceProvider);
   return service.errorStream;
@@ -66,11 +70,44 @@ final bleErrorProvider = StreamProvider<String?>((ref) {
 
 // ---------- BleService Implementation ----------
 
+class _ActiveSessionState {
+  _ActiveSessionState({required this.startedAt, required this.latestStatus});
+
+  final DateTime startedAt;
+  MotorBenchStatus latestStatus;
+  int? heatTargetC;
+  MotorBenchPattern? vibrationPattern;
+  int? vibrationLevel;
+
+  void record(MotorBenchStatus status) {
+    latestStatus = status;
+    final heat = status.heat;
+    if (heat?.selection != null &&
+        heat?.selection != HeatBenchSelection.comparison &&
+        heat?.target != null) {
+      heatTargetC = heat!.target;
+    }
+    if (status.pattern != null) {
+      vibrationPattern = status.pattern;
+      vibrationLevel = status.level;
+    }
+  }
+}
+
 class BleService {
+  final DateTime Function() _clock;
   final _sessionReviews = <WearableSessionRecord>[];
   final _sessionReviewUpdates =
       StreamController<List<WearableSessionRecord>>.broadcast();
-  (DateTime, MotorBenchStatus)? _observedSession;
+  final _activeSessionStartUpdates = StreamController<DateTime?>.broadcast();
+  _ActiveSessionState? _activeSession;
+
+  DateTime? get activeSessionStartedAt => _activeSession?.startedAt;
+
+  Stream<DateTime?> get activeSessionStartStream async* {
+    yield _activeSession?.startedAt;
+    yield* _activeSessionStartUpdates.stream;
+  }
 
   Stream<List<WearableSessionRecord>> get sessionReviewStream async* {
     yield List.unmodifiable(_sessionReviews);
@@ -83,16 +120,21 @@ class BleService {
   }
 
   void _finishSessionReview({required bool interrupted}) {
-    final active = _observedSession;
+    final active = _activeSession;
     if (active == null) return;
-    _observedSession = null;
-    final now = DateTime.now();
-    _sessionReviews.add(
+    _activeSession = null;
+    _activeSessionStartUpdates.add(null);
+    final now = _clock();
+    _sessionReviews.insert(
+      0,
       WearableSessionRecord(
-        startedAt: active.$1,
-        endedAt: now.isBefore(active.$1) ? active.$1 : now,
-        status: active.$2,
+        startedAt: active.startedAt,
+        endedAt: now.isBefore(active.startedAt) ? active.startedAt : now,
+        status: active.latestStatus,
         interrupted: interrupted,
+        heatTargetC: active.heatTargetC,
+        vibrationPattern: active.vibrationPattern,
+        vibrationLevel: active.vibrationLevel,
       ),
     );
     _sessionReviewUpdates.add(List.unmodifiable(_sessionReviews));
@@ -170,7 +212,7 @@ class BleService {
   StreamSubscription<List<int>>? _statusSubscription;
   StreamSubscription<BluetoothAdapterState>? _adapterSubscription;
 
-  BleService() {
+  BleService({DateTime Function()? clock}) : _clock = clock ?? DateTime.now {
     _initSubscriptions();
   }
 
@@ -527,6 +569,9 @@ class BleService {
     debugPrint('[BLE] Device disconnected. Local status cleared.');
   }
 
+  @visibleForTesting
+  void handleStatusBytesForTest(List<int> bytes) => _handleStatusBytes(bytes);
+
   void _handleStatusBytes(List<int> bytes) {
     if (bytes.isEmpty) return;
     final motorBench = MotorBenchStatus.decode(bytes);
@@ -535,11 +580,15 @@ class BleService {
         if (motorBench.connected &&
             _activeWearableSession(motorBench) &&
             motorBench.heat?.selection != HeatBenchSelection.comparison) {
-          _observedSession ??= (DateTime.now(), motorBench);
-          if (motorBench.supportsConcurrentActuators &&
-              motorBench.pattern != null &&
-              motorBench.heat?.selection != null) {
-            _observedSession = (_observedSession!.$1, motorBench);
+          if (_activeSession == null) {
+            final tracker = _ActiveSessionState(
+              startedAt: _clock(),
+              latestStatus: motorBench,
+            )..record(motorBench);
+            _activeSession = tracker;
+            _activeSessionStartUpdates.add(tracker.startedAt);
+          } else {
+            _activeSession!.record(motorBench);
           }
         } else {
           _finishSessionReview(
@@ -980,6 +1029,7 @@ class BleService {
     _connectionSubscription?.cancel();
     _statusSubscription?.cancel();
 
+    _activeSessionStartUpdates.close();
     _sessionReviewUpdates.close();
     _connectionStatusController.close();
     _deviceStatusController.close();

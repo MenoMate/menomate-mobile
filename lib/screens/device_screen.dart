@@ -85,6 +85,9 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
     final reviews =
         ref.watch(wearableSessionReviewProvider).value ??
         const <WearableSessionRecord>[];
+    final activeSessionStartedAt =
+        ref.watch(activeWearableSessionStartProvider).value ??
+        bleService.activeSessionStartedAt;
 
     final isConnected = status == BleConnectionStatus.connected;
     final isScanning = status == BleConnectionStatus.scanning;
@@ -324,6 +327,7 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
                       HeatBenchSelection.custom,
                       customTarget: target,
                     ),
+                    activeSessionStartedAt: activeSessionStartedAt,
                   ),
                 ),
                 const SizedBox(height: 16),
@@ -331,7 +335,9 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
 
               if (reviews.isNotEmpty) ...[
                 _SessionReviewCard(
-                  key: ValueKey(reviews.first.startedAt.millisecondsSinceEpoch),
+                  key: ValueKey(
+                    '${reviews.first.startedAt.microsecondsSinceEpoch}_${reviews.first.endedAt.microsecondsSinceEpoch}',
+                  ),
                   session: reviews.first,
                   colorScheme: colorScheme,
                 ),
@@ -503,18 +509,22 @@ class _TherapyHistoryRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final localStart = session.startedAt.toLocal();
-    final durationMins = session.endedAt != null
-        ? session.endedAt!.difference(session.startedAt).inMinutes.clamp(1, 999)
-        : null;
-    final parts = <String>[
-      if (session.targetTemperatureC != null)
-        'Heat ${session.targetTemperatureC!.round()} °C',
-      if (session.vibrationMode != null && session.vibrationMode != 'off')
-        'Vibration ${session.vibrationMode}'
-            '${session.vibrationIntensity != null ? ' ${session.vibrationIntensity}%' : ''}',
-    ];
-    final modality = parts.isEmpty ? session.mode : parts.join(' · ');
+    final hasHeat = session.targetTemperatureC != null;
+    final hasVibration =
+        session.vibrationMode != null && session.vibrationMode != 'off';
+    final title = formatSessionTitle(
+      hasHeat: hasHeat,
+      hasVibration: hasVibration,
+    );
+    final dateAndDuration = formatSessionDateTimeAndDuration(
+      session.startedAt,
+      session.endedAt,
+    );
+    final settings = formatSessionSettings(
+      heatTargetC: session.targetTemperatureC,
+      vibrationMode: session.vibrationMode,
+      vibrationIntensity: session.vibrationIntensity,
+    );
     final feedback =
         _formatFeedback(session.feedback) ??
         (session.noticedImprovement == true
@@ -529,53 +539,33 @@ class _TherapyHistoryRow extends StatelessWidget {
         : session.painAfter != null
         ? 'Pain after ${session.painAfter}/10'
         : null;
-    final meta = [
-      if (durationMins != null) '$durationMins min',
-      if (pain != null) pain,
-      if (feedback != null) feedback,
-    ].join(' · ');
-
-    const months = [
-      'Jan',
-      'Feb',
-      'Mar',
-      'Apr',
-      'May',
-      'Jun',
-      'Jul',
-      'Aug',
-      'Sep',
-      'Oct',
-      'Nov',
-      'Dec',
-    ];
-    final dateLabel = '${months[localStart.month - 1]} ${localStart.day}';
+    final outcome = [?pain, ?feedback].join(' · ');
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                modality,
-                style: TextStyle(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w600,
-                  color: colorScheme.onSurface,
-                ),
-              ),
-            ),
-            Text(
-              dateLabel,
-              style: TextStyle(fontSize: 12, color: colorScheme.secondary),
-            ),
-          ],
+        Text(
+          title,
+          style: TextStyle(
+            fontSize: 13.5,
+            fontWeight: FontWeight.w600,
+            color: colorScheme.onSurface,
+          ),
         ),
-        if (meta.isNotEmpty) ...[
+        const SizedBox(height: 2),
+        Text(
+          dateAndDuration,
+          style: TextStyle(fontSize: 12, color: colorScheme.secondary),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          settings,
+          style: TextStyle(fontSize: 12.5, color: colorScheme.onSurface),
+        ),
+        if (outcome.isNotEmpty) ...[
           const SizedBox(height: 2),
           Text(
-            meta,
+            outcome,
             style: TextStyle(fontSize: 12, color: colorScheme.secondary),
           ),
         ],
@@ -616,31 +606,6 @@ class _SessionReviewCardState extends ConsumerState<_SessionReviewCard> {
   int? _painBefore;
   int? _painAfter;
   bool _saving = false;
-
-  String _durationSummary() {
-    final secs = widget.session.endedAt
-        .difference(widget.session.startedAt)
-        .inSeconds
-        .clamp(0, 86400);
-    if (secs < 60) return '${secs}s';
-    final mins = secs ~/ 60;
-    final rem = secs % 60;
-    return rem == 0 ? '$mins min' : '$mins min ${rem}s';
-  }
-
-  String _settingsSummary() {
-    final status = widget.session.status;
-    final parts = <String>[
-      _durationSummary(),
-      if (status.heat?.target != null) 'Heat ${status.heat!.target} °C',
-      if (status.pattern != null)
-        'Vibration ${status.pattern!.label.toLowerCase()} (level ${status.level})',
-    ];
-    if (parts.length == 1) {
-      parts.add('Settings not reported');
-    }
-    return parts.join(' · ');
-  }
 
   Future<void> _submit() async {
     if (_saving) return;
@@ -689,6 +654,23 @@ class _SessionReviewCardState extends ConsumerState<_SessionReviewCard> {
     final scheme = widget.colorScheme;
     final isSignedIn = ref.watch(authStateProvider).value != null;
     final bleService = ref.read(bleServiceProvider);
+    final heatTarget = widget.session.effectiveHeatTargetC;
+    final pattern = widget.session.effectivePattern;
+    final level = widget.session.effectiveLevel;
+    final title = formatSessionTitle(
+      hasHeat: heatTarget != null,
+      hasVibration: pattern != null,
+    );
+    final dateAndDuration = formatSessionDateTimeAndDuration(
+      widget.session.startedAt,
+      widget.session.endedAt,
+      interrupted: widget.session.interrupted,
+    );
+    final settings = formatSessionSettings(
+      heatTargetC: heatTarget,
+      vibrationMode: pattern?.name,
+      vibrationLevel: level,
+    );
 
     return _DeviceCard(
       colorScheme: scheme,
@@ -696,16 +678,28 @@ class _SessionReviewCardState extends ConsumerState<_SessionReviewCard> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            widget.session.interrupted
-                ? 'Interrupted session'
-                : 'Recent session',
-            style: Theme.of(context).textTheme.titleMedium
-                ?.copyWith(fontWeight: FontWeight.w600),
+            'Recent session',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: scheme.secondary,
+            ),
           ),
           const SizedBox(height: 4),
           Text(
-            _settingsSummary(),
-            style: TextStyle(fontSize: 13, color: scheme.secondary),
+            title,
+            style: Theme.of(context).textTheme.titleMedium
+                ?.copyWith(fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            dateAndDuration,
+            style: TextStyle(fontSize: 12.5, color: scheme.secondary),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            settings,
+            style: TextStyle(fontSize: 13, color: scheme.onSurface),
           ),
           const SizedBox(height: 12),
           const Text(
