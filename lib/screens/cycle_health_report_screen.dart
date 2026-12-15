@@ -7,6 +7,7 @@ import '../content/cycle_health_report.dart';
 import '../data/app_database.dart' show toIsoDate;
 import '../data/sync_policy.dart';
 import '../providers/data_providers.dart';
+import '../providers/offline_mode_provider.dart';
 import '../widgets/records_section.dart';
 
 class CycleHealthReportScreen extends ConsumerStatefulWidget {
@@ -74,13 +75,17 @@ class _CycleHealthReportScreenState
     try {
       final start = toIsoDate(_range.start);
       final end = toIsoDate(_range.end);
+      final offline = ref.read(isOfflineTrackingProvider);
       final cycleRepo = ref.read(cycleRepositoryProvider);
-      final logs = await ref
-          .read(dailyLogRepositoryProvider)
-          .loadLocalLogsInRange(userId, start: start, end: end);
+      final logRepo = ref.read(dailyLogRepositoryProvider);
+      final logs = offline
+          ? await logRepo.loadLocalLogsInRange(userId, start: start, end: end)
+          : await logRepo.refreshLogsInRange(userId, start: start, end: end);
       if (!mounted || ref.read(currentUserIdProvider) != userId) return;
 
-      final cycles = await cycleRepo.loadCyclesLocal(userId);
+      final cycles = offline
+          ? await cycleRepo.loadCyclesLocal(userId)
+          : await cycleRepo.loadCycles(userId);
       if (!mounted || ref.read(currentUserIdProvider) != userId) return;
 
       final medications = _medications

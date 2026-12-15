@@ -252,6 +252,23 @@ class FakeApiService extends ApiService {
   }
 
   @override
+  Future<List<DailyLogResponse>> fetchDailyLogs({
+    String? startDate,
+    String? endDate,
+  }) async {
+    _guard();
+    return serverLogs.values.where((log) {
+      if (startDate != null && log.logDate.compareTo(startDate) < 0) {
+        return false;
+      }
+      if (endDate != null && log.logDate.compareTo(endDate) > 0) {
+        return false;
+      }
+      return true;
+    }).toList()..sort((a, b) => a.logDate.compareTo(b.logDate));
+  }
+
+  @override
   Future<DailyLogResponse> upsertDailyLog(DailyLogCreate payload) async {
     _guard();
     upsertLogCalls++;

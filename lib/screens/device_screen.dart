@@ -9,6 +9,14 @@ import '../services/api_service.dart';
 import '../services/ble_service.dart';
 import '../widgets/wearable_control_panel.dart';
 
+/// Account-scoped wearable therapy sessions fetched from `/api/v1/therapy/sessions`.
+final therapyHistoryProvider =
+    FutureProvider.autoDispose<List<TherapySessionResponse>>((ref) async {
+      final user = ref.watch(authStateProvider).value;
+      if (user == null) return const <TherapySessionResponse>[];
+      return ref.watch(apiServiceProvider).getTherapyHistory();
+    });
+
 class DeviceScreen extends ConsumerStatefulWidget {
   const DeviceScreen({super.key});
 
@@ -44,6 +52,7 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
             painAfter: painAfter,
           );
       ble.dismissSessionReview(session);
+      ref.invalidate(therapyHistoryProvider);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Wearable session saved.')),
@@ -468,6 +477,8 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
                 ),
                 const SizedBox(height: 16),
               ],
+              _TherapyHistoryCard(colorScheme: colorScheme),
+              const SizedBox(height: 16),
               if (config.isConfigured)
                 _DeviceCard(
                   colorScheme: colorScheme,
@@ -525,6 +536,194 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
         ),
       ),
     );
+  }
+}
+
+class _TherapyHistoryCard extends ConsumerWidget {
+  final ColorScheme colorScheme;
+
+  const _TherapyHistoryCard({required this.colorScheme});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final user = ref.watch(authStateProvider).value;
+    if (user == null) {
+      return _DeviceCard(
+        colorScheme: colorScheme,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Therapy history',
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Sign in to view saved wearable sessions.',
+              style: TextStyle(fontSize: 13, color: colorScheme.secondary),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final historyAsync = ref.watch(therapyHistoryProvider);
+    return _DeviceCard(
+      colorScheme: colorScheme,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'Therapy history',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                ),
+              ),
+              IconButton(
+                icon: const Icon(Icons.refresh_rounded, size: 18),
+                tooltip: 'Refresh therapy history',
+                onPressed: () => ref.invalidate(therapyHistoryProvider),
+              ),
+            ],
+          ),
+          historyAsync.when(
+            loading: () => const Padding(
+              padding: EdgeInsets.symmetric(vertical: 12),
+              child: Center(
+                child: SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+              ),
+            ),
+            error: (_, _) => Text(
+              'Saved therapy history is unavailable offline. Reconnect to sync.',
+              style: TextStyle(fontSize: 13, color: colorScheme.secondary),
+            ),
+            data: (sessions) {
+              if (sessions.isEmpty) {
+                return Text(
+                  'No saved wearable sessions yet.',
+                  style: TextStyle(fontSize: 13, color: colorScheme.secondary),
+                );
+              }
+              final recent = sessions.take(6).toList();
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (var i = 0; i < recent.length; i++) ...[
+                    _TherapyHistoryRow(
+                      session: recent[i],
+                      colorScheme: colorScheme,
+                    ),
+                    if (i < recent.length - 1)
+                      Divider(
+                        height: 16,
+                        color: colorScheme.outline.withValues(alpha: 0.6),
+                      ),
+                  ],
+                ],
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TherapyHistoryRow extends StatelessWidget {
+  final TherapySessionResponse session;
+  final ColorScheme colorScheme;
+
+  const _TherapyHistoryRow({required this.session, required this.colorScheme});
+
+  @override
+  Widget build(BuildContext context) {
+    final localStart = session.startedAt.toLocal();
+    final durationMins = session.endedAt != null
+        ? session.endedAt!.difference(session.startedAt).inMinutes.clamp(1, 999)
+        : null;
+    final parts = <String>[
+      if (session.targetTemperatureC != null)
+        'Heat ${session.targetTemperatureC!.round()} °C',
+      if (session.vibrationMode != null && session.vibrationMode != 'off')
+        'Vibration ${session.vibrationMode}'
+            '${session.vibrationIntensity != null ? ' ${session.vibrationIntensity}%' : ''}',
+    ];
+    final modality = parts.isEmpty ? session.mode : parts.join(' · ');
+    final feedback = _formatFeedback(session.feedback);
+    final pain = session.painBefore != null && session.painAfter != null
+        ? 'Pain ${session.painBefore}/10 → ${session.painAfter}/10'
+        : null;
+    final meta = [
+      if (durationMins != null) '$durationMins min',
+      if (pain != null) pain,
+      if (feedback != null) feedback,
+    ].join(' · ');
+
+    const months = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
+    final dateLabel = '${months[localStart.month - 1]} ${localStart.day}';
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                modality,
+                style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w600,
+                  color: colorScheme.onSurface,
+                ),
+              ),
+            ),
+            Text(
+              dateLabel,
+              style: TextStyle(fontSize: 12, color: colorScheme.secondary),
+            ),
+          ],
+        ),
+        if (meta.isNotEmpty) ...[
+          const SizedBox(height: 2),
+          Text(
+            meta,
+            style: TextStyle(fontSize: 12, color: colorScheme.secondary),
+          ),
+        ],
+      ],
+    );
+  }
+
+  String? _formatFeedback(String? raw) {
+    switch (raw) {
+      case 'just_right':
+        return 'Felt just right';
+      case 'too_hot':
+        return 'Felt too warm';
+      case 'insufficient_relief':
+        return 'Needed more relief';
+      default:
+        return null;
+    }
   }
 }
 

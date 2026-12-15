@@ -8,6 +8,7 @@ import 'package:intl/intl.dart' show DateFormat;
 import '../../core/format.dart';
 import '../../data/app_database.dart' show toIsoDate;
 import '../../data/sync_policy.dart';
+import '../../models/care.dart';
 import '../../models/daily_log.dart' show kLoggableSymptoms;
 import '../../providers/cycle_provider.dart';
 import 'home_tab.dart' show showPhaseInfoSheet;
@@ -1462,23 +1463,43 @@ class _ServerCareInsightsCard extends ConsumerWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              'Patterns from synced records',
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.bold,
-                color: scheme.onSurface,
-              ),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              'Calculated from your synced account records.',
-              style: TextStyle(fontSize: 11, color: scheme.secondary),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Patterns from synced records',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.bold,
+                          color: scheme.onSurface,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Calculated from your synced account records.',
+                        style: TextStyle(fontSize: 11, color: scheme.secondary),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.info_outline, size: 18),
+                  tooltip: 'Synced pattern details',
+                  color: scheme.secondary,
+                  style: IconButton.styleFrom(padding: const EdgeInsets.all(8)),
+                  onPressed: () =>
+                      _showSyncedPatternsDetailsSheet(context, insights),
+                ),
+              ],
             ),
             const SizedBox(height: 10),
-            for (final item in insights) ...[
+            for (var i = 0; i < insights.length; i++) ...[
               Text(
-                item.title,
+                _syncedInsightTitle(insights[i]),
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
@@ -1487,28 +1508,281 @@ class _ServerCareInsightsCard extends ConsumerWidget {
               ),
               const SizedBox(height: 2),
               Text(
-                item.explanation,
+                _syncedInsightEvidence(insights[i]),
                 style: TextStyle(
                   fontSize: 12,
                   height: 1.35,
                   color: scheme.secondary,
                 ),
               ),
-              const SizedBox(height: 2),
-              Text(
-                '${item.timePeriod} · ${item.confidence} confidence${item.caveat != null && item.caveat!.isNotEmpty ? ' · ${item.caveat}' : ''}',
-                style: TextStyle(
-                  fontSize: 11,
-                  color: scheme.secondary.withValues(alpha: 0.78),
-                ),
-              ),
-              const SizedBox(height: 8),
+              if (i < insights.length - 1) const SizedBox(height: 10),
             ],
           ],
         ),
       ),
     );
   }
+}
+
+String _syncedSymptomName(String id) {
+  switch (id) {
+    case 'low_energy':
+      return 'Low energy';
+    case 'back_pain':
+      return 'Lower back pain';
+    case 'breast_tenderness':
+      return 'Breast tenderness';
+    case 'acne':
+      return 'Acne';
+    case 'sleep_difficulty':
+      return 'Sleep difficulty';
+    case 'appetite_change':
+      return 'Appetite changes';
+    case 'dizziness':
+      return 'Dizziness';
+    default:
+      return _symptomLabel(id);
+  }
+}
+
+String _humanizeInsightText(String text) {
+  var result = text;
+  for (final symptom in kLoggableSymptoms) {
+    final label = _syncedSymptomName(symptom.id);
+    result = result.replaceAll(
+      RegExp(RegExp.escape(symptom.id), caseSensitive: false),
+      label,
+    );
+  }
+  return result.replaceAll('_', ' ');
+}
+
+String _syncedInsightTitle(CareInsight item) {
+  final counts = item.supportingCounts;
+  if (item.insightType == 'cycle_day_pattern') {
+    final symRaw = counts['symptom']?.toString();
+    final windowRaw = counts['cycle_day_window']?.toString();
+    if (symRaw != null && windowRaw != null) {
+      final sym = _syncedSymptomName(symRaw);
+      final normalizedWindow = windowRaw
+          .replaceFirst(
+            RegExp(r'^days\s+', caseSensitive: false),
+            'cycle days ',
+          )
+          .replaceAll('-', '–');
+      return '$sym around $normalizedWindow';
+    }
+  }
+  if (item.insightType == 'frequent_symptom' &&
+      (item.title.startsWith('Most frequently logged symptom:') ||
+          item.title.contains('_'))) {
+    final symFromId = item.insightId.startsWith('freq_')
+        ? item.insightId.substring('freq_'.length)
+        : null;
+    final prefix = 'Most frequently logged symptom:';
+    final symFromTitle = item.title.startsWith(prefix)
+        ? item.title.substring(prefix.length).trim()
+        : null;
+    final sym = symFromId ?? symFromTitle;
+    if (sym != null && sym.isNotEmpty) {
+      return '${_syncedSymptomName(sym)} logged most often';
+    }
+  }
+  if (item.insightType == 'pain_trend' &&
+      item.title == 'Pain severity compared with previous cycle') {
+    return 'Pain severity vs. previous cycle';
+  }
+  if (item.insightType == 'mood_pain_cooccurrence' &&
+      (item.title.startsWith('Mood & pain logged together:') ||
+          item.title.contains('_'))) {
+    final mood = counts['mood']?.toString();
+    if (mood != null && mood.isNotEmpty) {
+      final cleanMood = _syncedSymptomName(mood);
+      return '$cleanMood logged alongside pain';
+    }
+  }
+  if (item.title.contains('_')) {
+    return _humanizeInsightText(item.title)
+        .replaceAll(RegExp(r'\bdays (\d+)-(\d+)\b'), r'cycle days $1–$2');
+  }
+  return item.title.replaceAll(
+    RegExp(r'\bdays (\d+)-(\d+)\b'),
+    r'cycle days $1–$2',
+  );
+}
+
+String _syncedInsightEvidence(CareInsight item) {
+  final counts = item.supportingCounts;
+  if (item.insightType == 'cycle_day_pattern') {
+    final cyclesWith = counts['cycles_with_symptom'];
+    final tracked = counts['tracked_cycles'];
+    if (cyclesWith != null && tracked != null) {
+      return 'Logged in $cyclesWith of $tracked tracked cycles.';
+    }
+  }
+  if (item.insightType == 'frequent_symptom') {
+    final occ = counts['occurrences'];
+    final logged = counts['logged_days'];
+    if (occ != null && logged != null) {
+      return 'Logged on $occ of $logged logged days.';
+    }
+  }
+  if (item.insightType == 'pain_trend') {
+    final recentAvg = counts['recent_avg_pain'];
+    final prevAvg = counts['prior_avg_pain'];
+    final recentCount = counts['recent_count'];
+    final prevCount = counts['prior_count'];
+    if (recentAvg != null &&
+        prevAvg != null &&
+        recentCount != null &&
+        prevCount != null) {
+      return '$recentAvg/10 ($recentCount logs) vs $prevAvg/10 ($prevCount logs) last cycle.';
+    }
+  }
+  if (item.insightType == 'mood_pain_cooccurrence') {
+    final days = counts['cooccurring_days'];
+    final avgPain = counts['avg_pain'];
+    if (days != null && avgPain != null) {
+      return 'Logged together on $days days (avg pain $avgPain/10).';
+    }
+  }
+  final cleanExplanation = item.explanation.contains('_')
+      ? _humanizeInsightText(item.explanation)
+      : item.explanation;
+  if (item.timePeriod.isNotEmpty &&
+      !cleanExplanation.toLowerCase().contains(item.timePeriod.toLowerCase())) {
+    return '$cleanExplanation (${item.timePeriod})';
+  }
+  return cleanExplanation;
+}
+
+void _showSyncedPatternsDetailsSheet(
+  BuildContext context,
+  List<CareInsight> insights,
+) {
+  final scheme = Theme.of(context).colorScheme;
+  showModalBottomSheet<void>(
+    context: context,
+    showDragHandle: true,
+    isScrollControlled: true,
+    builder: (ctx) => SafeArea(
+      child: DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.6,
+        minChildSize: 0.35,
+        maxChildSize: 0.9,
+        builder: (ctx, scrollController) => ListView(
+          controller: scrollController,
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+          children: [
+            Text(
+              'Synced pattern details',
+              style: Theme.of(ctx).textTheme.titleMedium
+                  ?.copyWith(fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Unlogged days are never treated as symptom-free or pain-free. Missing pain scores are excluded from averages rather than counted as 0.',
+              style: TextStyle(
+                fontSize: 12.5,
+                height: 1.4,
+                color: scheme.secondary,
+              ),
+            ),
+            const SizedBox(height: 16),
+            for (final item in insights) ...[
+              Container(
+                margin: const EdgeInsets.only(bottom: 12),
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: scheme.surfaceContainerLowest,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: scheme.outline),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      _syncedInsightTitle(item),
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                        color: scheme.onSurface,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      _humanizeInsightText(item.explanation),
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        height: 1.4,
+                        color: scheme.secondary,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        if (item.timePeriod.isNotEmpty)
+                          _detailChip(ctx, 'Range: ${item.timePeriod}'),
+                        _detailChip(
+                          ctx,
+                          item.confidence.isEmpty
+                              ? 'Unknown confidence'
+                              : '${item.confidence[0].toUpperCase()}${item.confidence.substring(1)} confidence',
+                        ),
+                        if (_coverageText(item) != null)
+                          _detailChip(ctx, _coverageText(item)!),
+                      ],
+                    ),
+                    if (item.caveat != null && item.caveat!.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        'Unlogged days & limits: ${item.caveat}',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          height: 1.35,
+                          color: scheme.secondary.withValues(alpha: 0.85),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+String? _coverageText(CareInsight item) {
+  final comp = item.dataCompleteness;
+  final logged = comp['logged_days'];
+  final window = comp['window_days'];
+  final ratio = comp['coverage_ratio'];
+  if (logged is num && window is num && window > 0) {
+    final pct = ratio is num
+        ? (ratio * 100).round()
+        : ((logged / window) * 100).round();
+    return 'Coverage: $logged/$window days ($pct%)';
+  }
+  return null;
+}
+
+Widget _detailChip(BuildContext context, String label) {
+  final scheme = Theme.of(context).colorScheme;
+  return Container(
+    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+    decoration: BoxDecoration(
+      color: scheme.surface,
+      borderRadius: BorderRadius.circular(8),
+      border: Border.all(color: scheme.outline),
+    ),
+    child: Text(label, style: TextStyle(fontSize: 11, color: scheme.onSurface)),
+  );
 }
 
 class _CycleBasicsTopicCard extends StatelessWidget {

@@ -138,6 +138,33 @@ class ApiService {
     }
   }
 
+  /// Fetches daily logs for the authenticated user within an optional
+  /// inclusive date range (`YYYY-MM-DD`).
+  Future<List<DailyLogResponse>> fetchDailyLogs({
+    String? startDate,
+    String? endDate,
+  }) async {
+    try {
+      final response = await _dio.get(
+        '/api/v1/logs',
+        queryParameters: {
+          if (startDate != null) 'start_date': startDate,
+          if (endDate != null) 'end_date': endDate,
+        },
+      );
+      if (response.data is! List) return const <DailyLogResponse>[];
+      return (response.data as List)
+          .whereType<Map<String, dynamic>>()
+          .map(DailyLogResponse.fromJson)
+          .toList();
+    } on DioException catch (e) {
+      throw mapDioException(e);
+    } catch (e) {
+      debugPrint('Error fetching daily logs: $e');
+      rethrow;
+    }
+  }
+
   Future<DailyLogResponse> upsertDailyLog(DailyLogCreate payload) async {
     try {
       final response = await _dio.post('/api/v1/logs', data: payload.toJson());
