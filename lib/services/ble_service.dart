@@ -876,7 +876,7 @@ class BleService {
   /// Keep legacy therapy commands away from the bench-only firmware.
   Future<void> _sendCommand(Map<String, dynamic> commandMap) async {
     if (_deviceStatus.motorBench != null) {
-      _setError('Use the Device screen to start a bench test.');
+      _setError('Use the Device screen to control your wearable.');
       return;
     }
     await _writeCommand(utf8.encode(jsonEncode(commandMap)));
@@ -934,7 +934,7 @@ class BleService {
     required int vibrationIntensity,
   }) async {
     if (_deviceStatus.motorBench != null) {
-      _setError('Therapy control is locked on the bench prototype.');
+      _setError('Open Device to adjust heat and vibration.');
       return;
     }
     if (!isConnected) {

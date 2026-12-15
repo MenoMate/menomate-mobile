@@ -31,9 +31,21 @@ class WearableControlPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final bench = status.motorBench;
-    if (isConnected && bench?.connected == true) {
+    if (isConnected && bench != null && bench.connected) {
+      if (kReleaseMode && bench.version < 4) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(
+              'Update the wearable firmware to use the current controls.',
+            ),
+            if (bench.pattern != null || bench.heat?.selection != null)
+              OutlinedButton(onPressed: onMotorStop, child: const Text('Stop')),
+          ],
+        );
+      }
       return _MotorBenchControls(
-        status: bench!,
+        status: bench,
         isBusy: isBusy,
         onStart: onMotorStart,
         onStop: onMotorStop,
@@ -74,7 +86,7 @@ class WearableControlPanel extends StatelessWidget {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    'Controls are locked while the prototype undergoes safety validation.',
+                    'Heat and vibration controls appear when the wearable is ready.',
                     style: TextStyle(color: colors.onSecondaryContainer),
                   ),
                 ),
@@ -229,7 +241,7 @@ class _MotorBenchControlsState extends State<_MotorBenchControls> {
           !status.motorReady
               ? (status.version >= 5 && (status.faultFlags & 1) == 0
                     ? 'Complete Bluetooth pairing to enable vibration.'
-                    : 'Motor unavailable. Check the wearable over USB.')
+                    : 'Vibration is unavailable. Check the wearable and reconnect.')
               : active == null
               ? (wearable ? 'Choose a pattern and intensity' : 'Motor off')
               : '${active.label} running · Level ${status.level}'

@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -336,7 +335,7 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const Text(
-                        'Prototype discovery',
+                        'Nearby wearables',
                         style: TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.w600,
@@ -521,38 +520,6 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
                     ],
                   ),
                 ),
-
-              if (kDebugMode) ...[
-                const SizedBox(height: 16),
-                _DeviceCard(
-                  colorScheme: colorScheme,
-                  child: ExpansionTile(
-                    tilePadding: EdgeInsets.zero,
-                    childrenPadding: const EdgeInsets.only(top: 8),
-                    title: const Text(
-                      'Developer Diagnostics',
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    children: [
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          'Service UUID: ${BleService.serviceUuid}\n'
-                          'Configured ID: ${config.configuredDeviceId ?? 'None'}',
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: colorScheme.secondary,
-                            height: 1.4,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
             ],
           ),
         ),

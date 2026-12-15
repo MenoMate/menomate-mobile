@@ -270,7 +270,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.text('Prototype discovery'), findsOneWidget);
+        expect(find.text('Nearby wearables'), findsOneWidget);
 
         // Configured & connected -> actuators remain safely gated
         await tester.pumpWidget(
@@ -301,7 +301,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Wearable controls'), findsOneWidget);
         expect(
-          find.textContaining('Controls are locked while the prototype'),
+          find.textContaining('Heat and vibration controls appear'),
           findsOneWidget,
         );
         for (final title in ['Heat', 'Vibration']) {
