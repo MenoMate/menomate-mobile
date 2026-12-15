@@ -492,6 +492,22 @@ class ApiService {
     }
   }
 
+  Future<void> saveWearableSession(
+    WearableSessionRecord session, {
+    bool? helped,
+    int? painBefore,
+    int? painAfter,
+  }) async {
+    await _dio.post(
+      '/api/v1/therapy/sessions',
+      data: session.toJson(
+        helped: helped,
+        painBefore: painBefore,
+        painAfter: painAfter,
+      ),
+    );
+  }
+
   Future<List<TherapySessionResponse>> getTherapyHistory() async {
     try {
       final response = await _dio.get('/api/v1/therapy/sessions');

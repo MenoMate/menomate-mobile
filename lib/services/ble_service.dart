@@ -1,10 +1,14 @@
 import 'dart:async';
 import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import 'package:permission_handler/permission_handler.dart';
 
+import '../models/therapy.dart';
 import '../models/wearable_state.dart';
 
 // ---------- Riverpod Providers ----------
@@ -36,7 +40,9 @@ final wearableStatusProvider = StreamProvider<WearableDeviceStatus>((ref) {
 });
 
 /// List of discovered wearables found during an active scan.
-final discoveredWearablesProvider = StreamProvider<List<DiscoveredWearable>>((ref) {
+final discoveredWearablesProvider = StreamProvider<List<DiscoveredWearable>>((
+  ref,
+) {
   final service = ref.watch(bleServiceProvider);
   return service.discoveredDevicesStream;
 });
@@ -48,6 +54,11 @@ final bleIsBusyProvider = StreamProvider<bool>((ref) {
 });
 
 /// Holds the last error message, if any.
+final wearableSessionReviewProvider =
+    StreamProvider<List<WearableSessionRecord>>((ref) {
+      return ref.watch(bleServiceProvider).sessionReviewStream;
+    });
+
 final bleErrorProvider = StreamProvider<String?>((ref) {
   final service = ref.watch(bleServiceProvider);
   return service.errorStream;
@@ -56,6 +67,37 @@ final bleErrorProvider = StreamProvider<String?>((ref) {
 // ---------- BleService Implementation ----------
 
 class BleService {
+  final _sessionReviews = <WearableSessionRecord>[];
+  final _sessionReviewUpdates =
+      StreamController<List<WearableSessionRecord>>.broadcast();
+  (DateTime, MotorBenchStatus)? _observedSession;
+
+  Stream<List<WearableSessionRecord>> get sessionReviewStream async* {
+    yield List.unmodifiable(_sessionReviews);
+    yield* _sessionReviewUpdates.stream;
+  }
+
+  void dismissSessionReview(WearableSessionRecord session) {
+    _sessionReviews.remove(session);
+    _sessionReviewUpdates.add(List.unmodifiable(_sessionReviews));
+  }
+
+  void _finishSessionReview({required bool interrupted}) {
+    final active = _observedSession;
+    if (active == null) return;
+    _observedSession = null;
+    final now = DateTime.now();
+    _sessionReviews.add(
+      WearableSessionRecord(
+        startedAt: active.$1,
+        endedAt: now.isBefore(active.$1) ? active.$1 : now,
+        status: active.$2,
+        interrupted: interrupted,
+      ),
+    );
+    _sessionReviewUpdates.add(List.unmodifiable(_sessionReviews));
+  }
+
   // --- Custom GATT UUIDs ---
   static const String serviceUuid = '00000001-e099-4d24-a5e9-1152a2818987';
   static const String commandCharUuid = '00000002-e099-4d24-a5e9-1152a2818987';
@@ -66,7 +108,8 @@ class BleService {
 
   BleConnectionStatus _connectionStatus = BleConnectionStatus.disconnected;
   BleConnectionStatus get connectionStatus => _connectionStatus;
-  final _connectionStatusController = StreamController<BleConnectionStatus>.broadcast();
+  final _connectionStatusController =
+      StreamController<BleConnectionStatus>.broadcast();
   Stream<BleConnectionStatus> get connectionStatusStream async* {
     yield _connectionStatus;
     yield* _connectionStatusController.stream;
@@ -76,15 +119,18 @@ class BleService {
 
   WearableDeviceStatus _deviceStatus = const WearableDeviceStatus();
   WearableDeviceStatus get deviceStatus => _deviceStatus;
-  final _deviceStatusController = StreamController<WearableDeviceStatus>.broadcast();
+  final _deviceStatusController =
+      StreamController<WearableDeviceStatus>.broadcast();
   Stream<WearableDeviceStatus> get deviceStatusStream async* {
     yield _deviceStatus;
     yield* _deviceStatusController.stream;
   }
 
   List<DiscoveredWearable> _discoveredDevices = [];
-  List<DiscoveredWearable> get discoveredDevices => List.unmodifiable(_discoveredDevices);
-  final _discoveredDevicesController = StreamController<List<DiscoveredWearable>>.broadcast();
+  List<DiscoveredWearable> get discoveredDevices =>
+      List.unmodifiable(_discoveredDevices);
+  final _discoveredDevicesController =
+      StreamController<List<DiscoveredWearable>>.broadcast();
   Stream<List<DiscoveredWearable>> get discoveredDevicesStream async* {
     yield _discoveredDevices;
     yield* _discoveredDevicesController.stream;
@@ -111,6 +157,12 @@ class BleService {
 
   BluetoothCharacteristic? _cmdCharacteristic;
   BluetoothCharacteristic? _statusCharacteristic;
+  bool _heatKeepaliveInFlight = false;
+  Timer? _heatHeartbeat;
+  AppLifecycleListener? _heatLifecycle;
+  static const _sessionChannel = MethodChannel('menomate/wearable_session');
+  String? _backgroundSessionToken;
+  int _sessionEpoch = 0;
 
   StreamSubscription<List<ScanResult>>? _scanSubscription;
   StreamSubscription<bool>? _isScanningSubscription;
@@ -139,18 +191,21 @@ class BleService {
         final name = advName.isNotEmpty ? advName : devName;
 
         // Match our known device name or advertised service UUID
-        final bool matchesName = name.contains('MenoMate') || name.contains('HeatPad');
+        final bool matchesName =
+            name.contains('MenoMate') || name.contains('HeatPad');
         final bool matchesService = r.advertisementData.serviceUuids.any(
           (u) => u.toString().toLowerCase() == serviceUuid.toLowerCase(),
         );
 
         if (matchesName || matchesService) {
           final displayName = name.isNotEmpty ? name : 'MenoMate Device';
-          matched.add(DiscoveredWearable(
-            device: r.device,
-            name: displayName,
-            rssi: r.rssi,
-          ));
+          matched.add(
+            DiscoveredWearable(
+              device: r.device,
+              name: displayName,
+              rssi: r.rssi,
+            ),
+          );
         }
       }
 
@@ -160,6 +215,7 @@ class BleService {
   }
 
   void _setConnectionStatus(BleConnectionStatus status) {
+    if (status != BleConnectionStatus.connected) _cancelHeatHeartbeat();
     _connectionStatus = status;
     _connectionStatusController.add(status);
   }
@@ -184,12 +240,17 @@ class BleService {
     _errorController.add(null);
   }
 
-  String _friendlyBleError(Object error, {String fallback = 'Bluetooth operation failed. Please try again.'}) {
+  String _friendlyBleError(
+    Object error, {
+    String fallback = 'Bluetooth operation failed. Please try again.',
+  }) {
     final msg = error.toString().toLowerCase();
-    if (msg.contains('bluetooth must be turned on') || msg.contains('adapter is off')) {
+    if (msg.contains('bluetooth must be turned on') ||
+        msg.contains('adapter is off')) {
       return 'Bluetooth is turned off. Turn on Bluetooth to continue.';
     }
-    if (msg.contains('fbp-code: 6') || msg.contains('device is not connected')) {
+    if (msg.contains('fbp-code: 6') ||
+        msg.contains('device is not connected')) {
       return 'Wearable disconnected. Tap Connect Device to reconnect.';
     }
     if (msg.contains('timed out') || msg.contains('fbp-code: 1')) {
@@ -212,8 +273,10 @@ class BleService {
         Permission.location,
       ].request();
 
-      final scanGranted = statuses[Permission.bluetoothScan]?.isGranted ?? false;
-      final connectGranted = statuses[Permission.bluetoothConnect]?.isGranted ?? false;
+      final scanGranted =
+          statuses[Permission.bluetoothScan]?.isGranted ?? false;
+      final connectGranted =
+          statuses[Permission.bluetoothConnect]?.isGranted ?? false;
       final locationGranted = statuses[Permission.location]?.isGranted ?? false;
 
       return (scanGranted && connectGranted) || locationGranted;
@@ -223,20 +286,19 @@ class BleService {
 
   void _ensureAdapterSubscription() {
     if (kIsWeb || _adapterSubscription != null) return;
-    _adapterSubscription = FlutterBluePlus.adapterState.listen(
-      (adapterState) {
-        if (adapterState != BluetoothAdapterState.on &&
-            _connectionStatus != BleConnectionStatus.disconnected) {
-          _setError('Bluetooth is turned off. Turn on Bluetooth to connect.');
-          _handleDisconnected();
-        }
-      },
-      onError: (_) {},
-    );
+    _adapterSubscription = FlutterBluePlus.adapterState.listen((adapterState) {
+      if (adapterState != BluetoothAdapterState.on &&
+          _connectionStatus != BleConnectionStatus.disconnected) {
+        _setError('Bluetooth is turned off. Turn on Bluetooth to connect.');
+        _handleDisconnected();
+      }
+    }, onError: (_) {});
   }
 
   /// Start scanning for MenoMate wearable devices.
-  Future<void> startScan({Duration timeout = const Duration(seconds: 15)}) async {
+  Future<void> startScan({
+    Duration timeout = const Duration(seconds: 15),
+  }) async {
     if (kIsWeb) {
       _setError('BLE is not supported on Web');
       return;
@@ -288,7 +350,12 @@ class BleService {
         }
         await FlutterBluePlus.startScan(timeout: timeout);
       } catch (innerError) {
-        _setError(_friendlyBleError(innerError, fallback: 'Unable to scan for devices. Please try again.'));
+        _setError(
+          _friendlyBleError(
+            innerError,
+            fallback: 'Unable to scan for devices. Please try again.',
+          ),
+        );
         _setConnectionStatus(BleConnectionStatus.disconnected);
       }
     }
@@ -306,6 +373,7 @@ class BleService {
   /// Connect to a selected BLE peripheral.
   Future<void> connect(BluetoothDevice device) async {
     if (kIsWeb) return;
+    if (_isBusy || isConnected) return;
 
     _ensureAdapterSubscription();
     try {
@@ -318,7 +386,9 @@ class BleService {
 
       await _connectionSubscription?.cancel();
       _connectionSubscription = device.connectionState.listen((state) {
-        if (state == BluetoothConnectionState.disconnected) {
+        if (_connectedDevice == device &&
+            _connectionStatus == BleConnectionStatus.connected &&
+            state == BluetoothConnectionState.disconnected) {
           _handleDisconnected();
         }
       });
@@ -340,7 +410,9 @@ class BleService {
       }
 
       if (targetService == null) {
-        throw Exception('MenoMate GATT service ($serviceUuid) not found on device.');
+        throw Exception(
+          'MenoMate GATT service ($serviceUuid) not found on device.',
+        );
       }
 
       _cmdCharacteristic = null;
@@ -360,26 +432,62 @@ class BleService {
       }
 
       await _statusSubscription?.cancel();
-      await _statusCharacteristic!.setNotifyValue(true);
-      _statusSubscription = _statusCharacteristic!.onValueReceived.listen((bytes) {
-        _handleStatusBytes(bytes);
+      final statusCharacteristic = _statusCharacteristic!;
+      _statusSubscription = statusCharacteristic.onValueReceived.listen((
+        bytes,
+      ) {
+        if (_connectedDevice == device) _handleStatusBytes(bytes);
       });
+      await statusCharacteristic.setNotifyValue(true);
 
       // Read initial device status (source of truth on connect)
-      final initialBytes = await _statusCharacteristic!.read();
+      final initialBytes = await statusCharacteristic.read();
+      if (_connectedDevice != device || !device.isConnected) {
+        throw StateError('Wearable disconnected during setup.');
+      }
       _handleStatusBytes(initialBytes);
 
       _setConnectionStatus(BleConnectionStatus.connected);
       _setIsBusy(false);
-      debugPrint('[BLE] Successfully connected and subscribed to MenoMate wearable.');
+      debugPrint(
+        '[BLE] Successfully connected and subscribed to MenoMate wearable.',
+      );
     } catch (e) {
       debugPrint('[BLE] Connection error: $e');
-      _setError(_friendlyBleError(e, fallback: 'Could not connect to wearable. Make sure it is powered on and nearby.'));
+      _setError(
+        _friendlyBleError(
+          e,
+          fallback: 'Could not connect to wearable. Make sure it is powered on and nearby.',
+        ),
+      );
+      try {
+        await device.disconnect();
+      } catch (_) {}
       _handleDisconnected();
     }
   }
 
   /// Disconnect cleanly from the wearable.
+  Future<void> connectSaved(String deviceId) async {
+    if (await requestPermissions()) {
+      await connect(BluetoothDevice.fromId(deviceId));
+    }
+  }
+
+  Future<bool> forgetSaved(String deviceId) async {
+    await disconnect();
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return true;
+    try {
+      final device = BluetoothDevice.fromId(deviceId);
+      if (await device.bondState.first == BluetoothBondState.bonded) {
+        await device.removeBond();
+      }
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<void> disconnect() async {
     if (kIsWeb || _connectedDevice == null) {
       _handleDisconnected();
@@ -403,6 +511,7 @@ class BleService {
   }
 
   void _handleDisconnected() {
+    _finishSessionReview(interrupted: true);
     _statusSubscription?.cancel();
     _statusSubscription = null;
     _connectionSubscription?.cancel();
@@ -415,11 +524,32 @@ class BleService {
     _setConnectionStatus(BleConnectionStatus.disconnected);
     _setDeviceStatus(const WearableDeviceStatus(isConnected: false));
     _setIsBusy(false);
-    debugPrint('[BLE] Device disconnected. Actuators reset to safe OFF state.');
+    debugPrint('[BLE] Device disconnected. Local status cleared.');
   }
 
   void _handleStatusBytes(List<int> bytes) {
     if (bytes.isEmpty) return;
+    final motorBench = MotorBenchStatus.decode(bytes);
+    if (motorBench != null) {
+      if (motorBench.version >= 4) {
+        if (motorBench.connected &&
+            _activeWearableSession(motorBench) &&
+            motorBench.heat?.selection != HeatBenchSelection.comparison) {
+          _observedSession ??= (DateTime.now(), motorBench);
+          if (motorBench.supportsConcurrentActuators &&
+              motorBench.pattern != null &&
+              motorBench.heat?.selection != null) {
+            _observedSession = (_observedSession!.$1, motorBench);
+          }
+        } else {
+          _finishSessionReview(
+            interrupted: !motorBench.connected || motorBench.faultFlags != 0,
+          );
+        }
+      }
+      _setDeviceStatus(WearableDeviceStatus.fromMotorBench(motorBench));
+      return;
+    }
     try {
       final jsonString = utf8.decode(bytes);
       final dynamic decoded = jsonDecode(jsonString);
@@ -453,12 +583,316 @@ class BleService {
 
   /// Emergency / Master ALL OFF command: {"cmd":"all_off"}
   Future<void> allOff() async {
-    await _sendCommand({'cmd': 'all_off'});
+    _cancelHeatHeartbeat();
+    final motorBench = _deviceStatus.motorBench;
+    await _writeCommand(
+      motorBench != null
+          ? MotorBenchStatus.stopForVersion(motorBench.version)
+          : utf8.encode(jsonEncode({'cmd': 'all_off'})),
+      allowDisconnecting: true,
+      requireResponse: motorBench != null,
+    );
   }
 
-  /// Sends a raw JSON command map to the ESP32 Command Characteristic.
+  Future<void> stopWearableHeat() async {
+    final bench = _deviceStatus.motorBench;
+    if (bench != null &&
+        bench.supportsIndividualStops &&
+        bench.connected &&
+        bench.heat?.selection != null) {
+      await _writeCommand(
+        MotorBenchStatus.stopHeatForVersion(bench.version),
+        requireResponse: true,
+      );
+    }
+  }
+
+  Future<void> stopWearableVibration() async {
+    final bench = _deviceStatus.motorBench;
+    if (bench != null &&
+        bench.supportsIndividualStops &&
+        bench.connected &&
+        bench.pattern != null) {
+      await _writeCommand(
+        MotorBenchStatus.stopVibrationForVersion(bench.version),
+        requireResponse: true,
+      );
+    }
+  }
+
+  Future<void> startMotorBench(MotorBenchPattern pattern, int level) async {
+    final bench = _deviceStatus.motorBench;
+    if (bench == null ||
+        !bench.connected ||
+        !bench.motorReady ||
+        bench.pattern != null ||
+        (bench.heat?.selection != null &&
+            (!bench.supportsConcurrentActuators ||
+                bench.heat?.selection == HeatBenchSelection.comparison))) {
+      _setError(
+        'Vibration is unavailable. Check the connection and stop any active session.',
+      );
+      return;
+    }
+    final command = MotorBenchStatus.startCommand(
+      pattern,
+      level,
+      version: bench.version,
+    );
+    if (bench.version >= 4) {
+      await _startWearableSession(command, 'Vibration · ${pattern.label}');
+    } else {
+      await _writeCommand(command, requireResponse: true);
+    }
+  }
+
+  Future<void> startHeatBench(HeatBenchSelection selection) =>
+      _startHeatBench(selection);
+
+  Future<void> startCustomHeatBench(int target) =>
+      _startHeatBench(HeatBenchSelection.custom, customTarget: target);
+
+  Future<void> _startHeatBench(
+    HeatBenchSelection selection, {
+    int? customTarget,
+  }) async {
+    final bench = _deviceStatus.motorBench;
+    final heat = bench?.heat;
+    if (bench == null ||
+        !bench.connected ||
+        bench.estimatedTemperature == null ||
+        (bench.pattern != null &&
+            (!bench.supportsConcurrentActuators ||
+                selection == HeatBenchSelection.comparison)) ||
+        (bench.faultFlags & 4) != 0 ||
+        heat == null ||
+        !heat.armed ||
+        !heat.cutoffVerified ||
+        heat.selection != null ||
+        (!heat.calibrated && selection != HeatBenchSelection.comparison)) {
+      _setError(
+        'Heating is unavailable. Check the wearable connection and temperature sensor.',
+      );
+      return;
+    }
+    if (selection == HeatBenchSelection.custom &&
+        (bench.version < 3 ||
+            customTarget == null ||
+            customTarget < MotorBenchStatus.minCustomHeat ||
+            customTarget > MotorBenchStatus.maxCustomHeat)) {
+      _setError(
+        'Custom heat requires the current firmware and a target between 35 and 42 °C.',
+      );
+      return;
+    }
+    final command = selection == HeatBenchSelection.custom
+        ? MotorBenchStatus.startCustomHeatCommand(
+            customTarget!,
+            version: bench.version,
+          )
+        : MotorBenchStatus.startHeatCommand(selection, version: bench.version);
+    final target =
+        customTarget ??
+        selection.presetTargetForVersion(bench.version) ??
+        selection.target;
+    await _startWearableSession(
+      command,
+      selection == HeatBenchSelection.comparison ? null : 'Heat · $target °C',
+    );
+  }
+
+  Future<void> _startWearableSession(List<int> command, String? label) async {
+    if (_isBusy) return;
+    final bench = deviceStatus.motorBench;
+    if (bench?.supportsConcurrentActuators == true &&
+        _activeWearableSession(bench)) {
+      if (_heatHeartbeat?.isActive != true) {
+        _setError('Stop the current session before starting another output.');
+        return;
+      }
+      await _writeCommand(command, requireResponse: true);
+      return;
+    }
+    _cancelHeatHeartbeat();
+    final epoch = _sessionEpoch;
+    _setIsBusy(true);
+    try {
+      final token = label == null
+          ? null
+          : await _prepareBackgroundSession(
+              bench?.supportsConcurrentActuators == true
+                  ? 'Heat or vibration session active'
+                  : label,
+            );
+      if (epoch != _sessionEpoch ||
+          !isConnected ||
+          WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+        if (token != null) await _stopBackgroundSession(token);
+        return;
+      }
+      if (label != null &&
+          !kIsWeb &&
+          defaultTargetPlatform == TargetPlatform.android &&
+          (deviceStatus.motorBench?.version ?? 0) >= 4 &&
+          token == null) {
+        _setError(
+          'Could not start screen-off control. Allow MenoMate notifications and try again.',
+        );
+        return;
+      }
+      beginHeatHeartbeat(backgroundToken: token);
+      await _writeCommand(command, requireResponse: true);
+    } catch (_) {
+      _cancelHeatHeartbeat();
+      rethrow;
+    } finally {
+      if (isConnected) _setIsBusy(false);
+    }
+  }
+
+  Future<String?> _prepareBackgroundSession(String label) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return null;
+    String? token;
+    try {
+      token = await _sessionChannel.invokeMethod<String>('start', label);
+      if (token == null) return null;
+      for (var i = 0; i < 15; i++) {
+        if (await _backgroundSessionActive(token) == true) return token;
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+    } on PlatformException {
+      // Keep the foreground-only fallback if Android cannot start the service.
+    } on MissingPluginException {
+      return null;
+    }
+    if (token != null) await _stopBackgroundSession(token);
+    return null;
+  }
+
+  Future<bool?> _backgroundSessionActive(String token) async {
+    try {
+      return await _sessionChannel
+          .invokeMethod<bool>('active', token)
+          .timeout(const Duration(milliseconds: 250));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _stopBackgroundSession(String token) async {
+    try {
+      await _sessionChannel.invokeMethod<void>('stop', token);
+    } catch (_) {
+      // Firmware still expires the lease when the app stops renewing it.
+    }
+  }
+
+  bool _activeWearableSession(MotorBenchStatus? bench) =>
+      bench?.heat?.selection != null ||
+      (bench != null && bench.version >= 4 && bench.pattern != null);
+
+  @protected
+  void beginHeatHeartbeat({String? backgroundToken}) {
+    _cancelHeatHeartbeat();
+    final binding = WidgetsBinding.instance;
+    if (binding.lifecycleState != AppLifecycleState.resumed) return;
+    _backgroundSessionToken = backgroundToken;
+    _heatLifecycle = AppLifecycleListener(
+      binding: binding,
+      onStateChange: (state) {
+        if (state != AppLifecycleState.resumed &&
+            _backgroundSessionToken == null) {
+          _cancelHeatHeartbeat();
+        }
+      },
+    );
+    var seenActiveSession = false;
+    var missedServiceCheck = false;
+    _heatHeartbeat = Timer.periodic(const Duration(milliseconds: 500), (
+      timer,
+    ) async {
+      if (backgroundToken != null) {
+        final serviceActive = await _backgroundSessionActive(backgroundToken);
+        if (!timer.isActive) return;
+        if (serviceActive == false ||
+            (serviceActive == null && missedServiceCheck)) {
+          try {
+            await allOff();
+          } catch (_) {
+            // allOff cancelled renewals before trying to send Stop.
+          }
+          return;
+        }
+        missedServiceCheck = serviceActive == null;
+      }
+      if (!timer.isActive) return;
+      final status = deviceStatus;
+      if (!status.isConnected) {
+        _cancelHeatHeartbeat();
+      } else if (_activeWearableSession(status.motorBench)) {
+        seenActiveSession = true;
+        unawaited(keepHeatBenchAlive());
+      } else if (seenActiveSession || timer.tick >= 3) {
+        _cancelHeatHeartbeat();
+      }
+    });
+  }
+
+  void _cancelHeatHeartbeat() {
+    _sessionEpoch++;
+    _heatHeartbeat?.cancel();
+    _heatHeartbeat = null;
+    _heatLifecycle?.dispose();
+    _heatLifecycle = null;
+    final token = _backgroundSessionToken;
+    _backgroundSessionToken = null;
+    if (token != null) unawaited(_stopBackgroundSession(token));
+  }
+
+  Future<void> keepHeatBenchAlive() async {
+    final characteristic = _cmdCharacteristic;
+    final bench = _deviceStatus.motorBench;
+    if (!isConnected ||
+        characteristic == null ||
+        bench == null ||
+        !_activeWearableSession(bench) ||
+        _heatKeepaliveInFlight) {
+      return;
+    }
+    _heatKeepaliveInFlight = true;
+    try {
+      await characteristic.write(
+        MotorBenchStatus.heatKeepaliveForVersion(bench.version),
+        withoutResponse: false,
+        timeout: 1,
+      );
+    } catch (e) {
+      debugPrint('[BLE] Heat keepalive missed: $e');
+    } finally {
+      _heatKeepaliveInFlight = false;
+    }
+  }
+
+  /// Keep legacy therapy commands away from the bench-only firmware.
   Future<void> _sendCommand(Map<String, dynamic> commandMap) async {
-    if (!isConnected || _cmdCharacteristic == null) {
+    if (_deviceStatus.motorBench != null) {
+      _setError('Use the Device screen to control your wearable.');
+      return;
+    }
+    await _writeCommand(utf8.encode(jsonEncode(commandMap)));
+  }
+
+  Future<void> _writeCommand(
+    List<int> bytes, {
+    bool allowDisconnecting = false,
+    bool requireResponse = false,
+  }) async {
+    final characteristic = _cmdCharacteristic;
+    final canWrite =
+        isConnected ||
+        (allowDisconnecting &&
+            _connectionStatus == BleConnectionStatus.disconnecting);
+    if (!canWrite || characteristic == null) {
       _setError('Wearable device is not connected.');
       return;
     }
@@ -467,22 +901,19 @@ class BleService {
       _setIsBusy(true);
       _clearError();
 
-      final jsonStr = jsonEncode(commandMap);
-      final bytes = utf8.encode(jsonStr);
       final useWithoutResponse =
-          _cmdCharacteristic!.properties.writeWithoutResponse;
+          !requireResponse && characteristic.properties.writeWithoutResponse;
 
-      await _cmdCharacteristic!.write(
-        bytes,
-        withoutResponse: useWithoutResponse,
-      );
-      debugPrint('[BLE CMD TX] $jsonStr');
+      await characteristic.write(bytes, withoutResponse: useWithoutResponse);
     } catch (e) {
       debugPrint('[BLE CMD ERROR] $e');
       final msg = e.toString().toLowerCase();
       final isDisconnectedErr =
-          msg.contains('fbp-code: 6') || msg.contains('device is not connected');
-      _setError(_friendlyBleError(e, fallback: 'Command failed. Please try again.'));
+          msg.contains('fbp-code: 6') ||
+          msg.contains('device is not connected');
+      _setError(
+        _friendlyBleError(e, fallback: 'Command failed. Please try again.'),
+      );
       if (isDisconnectedErr) {
         _handleDisconnected();
       }
@@ -502,6 +933,10 @@ class BleService {
     required String vibrationMode,
     required int vibrationIntensity,
   }) async {
+    if (_deviceStatus.motorBench != null) {
+      _setError('Open Device to adjust heat and vibration.');
+      return;
+    }
     if (!isConnected) {
       _setError('Wearable not connected.');
       return;
@@ -521,7 +956,8 @@ class BleService {
     WearableMotorMode motorMode;
     if (vibrationMode.toLowerCase() == 'wave') {
       motorMode = WearableMotorMode.wave;
-    } else if (vibrationIntensity > 0 || vibrationMode.toLowerCase() == 'steady') {
+    } else if (vibrationIntensity > 0 ||
+        vibrationMode.toLowerCase() == 'steady') {
       motorMode = WearableMotorMode.steady;
     } else {
       motorMode = WearableMotorMode.off;
@@ -537,12 +973,14 @@ class BleService {
   }
 
   void dispose() {
+    _cancelHeatHeartbeat();
     _adapterSubscription?.cancel();
     _scanSubscription?.cancel();
     _isScanningSubscription?.cancel();
     _connectionSubscription?.cancel();
     _statusSubscription?.cancel();
 
+    _sessionReviewUpdates.close();
     _connectionStatusController.close();
     _deviceStatusController.close();
     _discoveredDevicesController.close();
