@@ -292,15 +292,27 @@ void main() {
     expect(button('Start heat').onPressed, isNotNull);
     await pump(6, 7, pattern: 1, heat: 5);
     expect(find.text('Stop both'), findsOneWidget);
+    expect(
+      find.text('Update the wearable firmware for separate Stop controls.'),
+      findsOneWidget,
+    );
     expect(button('Start heat').onPressed, isNull);
     expect(button('Start vibration').onPressed, isNull);
     expect(find.text('Stop heat'), findsNothing);
     expect(find.text('Stop vibration'), findsNothing);
 
+    await pump(7, 7, heat: 5);
+    expect(find.text('Stop heat'), findsOneWidget);
+    expect(find.text('Stop vibration'), findsNothing);
+    expect(find.text('Stop both'), findsNothing);
+    await pump(7, 7, pattern: 1);
+    expect(find.text('Stop vibration'), findsOneWidget);
+    expect(find.text('Stop heat'), findsNothing);
+    expect(find.text('Stop both'), findsNothing);
     await pump(7, 7, pattern: 1, heat: 5);
     for (final label in ['Stop heat', 'Stop vibration', 'Stop both']) {
       final action = find.text(label);
-      await tester.ensureVisible(action);
+      expect(action.hitTestable(), findsOneWidget);
       await tester.tap(action);
       await tester.pump();
     }
