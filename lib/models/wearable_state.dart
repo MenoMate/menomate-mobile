@@ -219,7 +219,7 @@ class MotorBenchStatus {
     }
     final version = bytes[2];
     if (!((version == 1 && bytes.length == 10) ||
-            (version >= 2 && version <= 4 && bytes.length == 13)) ||
+            (version >= 2 && version <= 5 && bytes.length == 13)) ||
         bytes[4] < 0 ||
         bytes[4] > MotorBenchPattern.values.length ||
         bytes[5] < 1 ||

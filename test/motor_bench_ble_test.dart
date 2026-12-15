@@ -77,8 +77,15 @@ void main() {
     const channel = MethodChannel('menomate/wearable_session');
     final messenger = tester.binding.defaultBinaryMessenger;
     var nativeActive = true;
+    var failNextCheck = false;
     messenger.setMockMethodCallHandler(channel, (call) async {
-      if (call.method == 'active') return nativeActive;
+      if (call.method == 'active') {
+        if (failNextCheck) {
+          failNextCheck = false;
+          throw PlatformException(code: 'transient');
+        }
+        return nativeActive;
+      }
       return null;
     });
     addTearDown(() {
@@ -93,14 +100,17 @@ void main() {
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
     await tester.pump(const Duration(milliseconds: 550));
     expect(service.heartbeats, 1);
+    failNextCheck = true;
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(service.heartbeats, 2);
     nativeActive = false;
     await tester.pump(const Duration(seconds: 2));
-    expect(service.heartbeats, 1);
+    expect(service.heartbeats, 2);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pump(const Duration(seconds: 1));
-    expect(service.heartbeats, 1);
+    expect(service.heartbeats, 2);
   });
 
   test('matches preset labels to the firmware and bounds custom commands', () {
@@ -216,6 +226,15 @@ void main() {
     expect(find.text('Start vibration'), findsOneWidget);
     expect(find.text('37 °C comparison'), findsNothing);
     expect(find.text('Heater bench test'), findsNothing);
+
+    await pump(5, 3);
+    expect(
+      find.text('Complete Bluetooth pairing to enable heat.'),
+      findsOneWidget,
+    );
+    expect(find.text('Start heat'), findsNothing);
+    await pump(5, 7);
+    expect(find.text('Start heat'), findsOneWidget);
   });
 
   testWidgets(

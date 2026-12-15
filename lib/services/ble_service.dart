@@ -612,6 +612,16 @@ class BleService {
         if (token != null) await _stopBackgroundSession(token);
         return;
       }
+      if (label != null &&
+          !kIsWeb &&
+          defaultTargetPlatform == TargetPlatform.android &&
+          (deviceStatus.motorBench?.version ?? 0) >= 4 &&
+          token == null) {
+        _setError(
+          'Could not start screen-off control. Allow MenoMate notifications and try again.',
+        );
+        return;
+      }
       beginHeatHeartbeat(backgroundToken: token);
       await _writeCommand(command, requireResponse: true);
     } catch (_) {
@@ -628,8 +638,8 @@ class BleService {
     try {
       token = await _sessionChannel.invokeMethod<String>('start', label);
       if (token == null) return null;
-      for (var i = 0; i < 5; i++) {
-        if (await _backgroundSessionActive(token)) return token;
+      for (var i = 0; i < 15; i++) {
+        if (await _backgroundSessionActive(token) == true) return token;
         await Future<void>.delayed(const Duration(milliseconds: 100));
       }
     } on PlatformException {
@@ -641,14 +651,13 @@ class BleService {
     return null;
   }
 
-  Future<bool> _backgroundSessionActive(String token) async {
+  Future<bool?> _backgroundSessionActive(String token) async {
     try {
       return await _sessionChannel
-              .invokeMethod<bool>('active', token)
-              .timeout(const Duration(milliseconds: 250)) ??
-          false;
+          .invokeMethod<bool>('active', token)
+          .timeout(const Duration(milliseconds: 250));
     } catch (_) {
-      return false;
+      return null;
     }
   }
 
@@ -680,18 +689,23 @@ class BleService {
       },
     );
     var seenActiveSession = false;
+    var missedServiceCheck = false;
     _heatHeartbeat = Timer.periodic(const Duration(milliseconds: 500), (
       timer,
     ) async {
-      if (backgroundToken != null &&
-          !await _backgroundSessionActive(backgroundToken)) {
+      if (backgroundToken != null) {
+        final serviceActive = await _backgroundSessionActive(backgroundToken);
         if (!timer.isActive) return;
-        try {
-          await allOff();
-        } catch (_) {
-          // allOff cancelled renewals before trying to send Stop.
+        if (serviceActive == false ||
+            (serviceActive == null && missedServiceCheck)) {
+          try {
+            await allOff();
+          } catch (_) {
+            // allOff cancelled renewals before trying to send Stop.
+          }
+          return;
         }
-        return;
+        missedServiceCheck = serviceActive == null;
       }
       if (!timer.isActive) return;
       final status = deviceStatus;

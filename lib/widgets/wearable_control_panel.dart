@@ -199,7 +199,9 @@ class _MotorBenchControlsState extends State<_MotorBenchControls> {
         const SizedBox(height: 12),
         Text(
           !status.motorReady
-              ? 'Motor unavailable. Check the wearable over USB.'
+              ? (status.version >= 5 && (status.faultFlags & 1) == 0
+                    ? 'Complete Bluetooth pairing to enable vibration.'
+                    : 'Motor unavailable. Check the wearable over USB.')
               : active == null
               ? (wearable ? 'Choose a pattern and intensity' : 'Motor off')
               : '${active.label} running · Level ${status.level}'
@@ -322,7 +324,9 @@ class _MotorBenchControlsState extends State<_MotorBenchControls> {
           const Text('Heat locked until the independent cutoff is verified.')
         else if (!heat.armed)
           Text(
-            wearable
+            widget.status.version >= 5
+                ? 'Complete Bluetooth pairing to enable heat.'
+                : wearable
                 ? 'Hold BOOT on the connected wearable to enable heat.'
                 : 'Heat is locked for this connection. Send q over USB to arm a heat bench session.',
           )
