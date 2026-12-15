@@ -156,6 +156,14 @@ void main() {
             'coverage_ratio': 0.4,
           },
         ),
+        const CareInsight(
+          insightId: 'cycle_day_cramps_days_1-5',
+          insightType: 'cycle_day_pattern',
+          title: 'Cramps around days 1-5',
+          explanation: 'Cramps recorded during days 1-5.',
+          timePeriod: '3 tracked cycles',
+          confidence: 'moderate',
+        ),
       ];
 
       return ProviderScope(
@@ -209,7 +217,9 @@ void main() {
           expect(find.text('Logged on 14 of 36 logged days.'), findsOneWidget);
           expect(find.text('Headache around cycle days 6–12'), findsOneWidget);
           expect(find.text('Logged in 3 of 3 tracked cycles.'), findsOneWidget);
+          expect(find.text('Cramps around cycle days 1–5'), findsOneWidget);
           expect(find.textContaining('low_energy'), findsNothing);
+          expect(find.textContaining(r'$'), findsNothing);
 
           await tester.tap(find.byTooltip('Synced pattern details'));
           await tester.pumpAndSettle();

@@ -1601,13 +1601,12 @@ String _syncedInsightTitle(CareInsight item) {
       return '$cleanMood logged alongside pain';
     }
   }
-  if (item.title.contains('_')) {
-    return _humanizeInsightText(item.title)
-        .replaceAll(RegExp(r'\bdays (\d+)-(\d+)\b'), r'cycle days $1–$2');
-  }
-  return item.title.replaceAll(
+  final base = item.title.contains('_')
+      ? _humanizeInsightText(item.title)
+      : item.title;
+  return base.replaceAllMapped(
     RegExp(r'\bdays (\d+)-(\d+)\b'),
-    r'cycle days $1–$2',
+    (m) => 'cycle days ${m[1]}–${m[2]}',
   );
 }
 
