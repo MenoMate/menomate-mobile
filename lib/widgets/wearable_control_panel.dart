@@ -323,7 +323,7 @@ class _MotorBenchControlsState extends State<_MotorBenchControls> {
         else if (!heat.armed)
           Text(
             wearable
-                ? 'Reconnect after holding the button on the powered wearable.'
+                ? 'Hold BOOT on the connected wearable to enable heat.'
                 : 'Heat is locked for this connection. Send q over USB to arm a heat bench session.',
           )
         else if (!heat.calibrated)

@@ -242,7 +242,7 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
                         Text(
                           isScanning
                               ? 'Searching for nearby MenoMate wearables…'
-                              : 'Power on the wearable, then hold its BOOT button to open pairing before scanning.',
+                              : 'Power on the wearable, then tap Scan for Wearable.',
                           style: TextStyle(
                             fontSize: 13,
                             color: colorScheme.secondary,
