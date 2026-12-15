@@ -14,6 +14,19 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "menomate/wearable_session")
+            .setMethodCallHandler { call, result ->
+                val argument = call.arguments as? String
+                when (call.method) {
+                    "start" -> result.success(argument?.let { WearableSessionService.start(applicationContext, it) })
+                    "active" -> result.success(argument != null && WearableSessionService.isActive(argument))
+                    "stop" -> {
+                        argument?.let { WearableSessionService.stop(applicationContext, it) }
+                        result.success(null)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
         // IANA timezone for user-local calendar semantics (Batch 2D-1).
         // TimeZone.getDefault().id is always an IANA/Olson identifier
         // on Android (e.g. "Asia/Kolkata"), never a bare offset.

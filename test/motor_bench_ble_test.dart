@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:menomate_mobile/models/wearable_state.dart';
@@ -58,6 +59,9 @@ class _HeatBenchFake extends BleService {
   @override
   Future<void> keepHeatBenchAlive() async => heartbeats++;
 
+  void startWithBackgroundService() =>
+      beginHeatHeartbeat(backgroundToken: 'test-session');
+
   @override
   void dispose() {
     updates.close();
@@ -66,6 +70,39 @@ class _HeatBenchFake extends BleService {
 }
 
 void main() {
+  testWidgets('revoking the Android session stops screen-off renewals', (
+    tester,
+  ) async {
+    final service = _HeatBenchFake();
+    const channel = MethodChannel('menomate/wearable_session');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    var nativeActive = true;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'active') return nativeActive;
+      return null;
+    });
+    addTearDown(() {
+      service.dispose();
+      messenger.setMockMethodCallHandler(channel, null);
+    });
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    service.snapshot = _HeatBenchFake._status(4);
+    service.startWithBackgroundService();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump(const Duration(milliseconds: 550));
+    expect(service.heartbeats, 1);
+    nativeActive = false;
+    await tester.pump(const Duration(seconds: 2));
+    expect(service.heartbeats, 1);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump(const Duration(seconds: 1));
+    expect(service.heartbeats, 1);
+  });
+
   test('matches preset labels to the firmware and bounds custom commands', () {
     expect(HeatBenchSelection.medium.labelForVersion(2), '37 °C');
     expect(HeatBenchSelection.high.labelForVersion(2), '39 °C');
@@ -78,11 +115,19 @@ void main() {
       final (target, label) = entry.value;
       expect(entry.key.labelForVersion(3), label);
       expect(MotorBenchStatus.startHeatCommand(entry.key, version: 3), [
-        0x4d, 0x4d, 3, 4, target,
+        0x4d,
+        0x4d,
+        3,
+        4,
+        target,
       ]);
     }
     expect(MotorBenchStatus.startHeatCommand(HeatBenchSelection.high), [
-      0x4d, 0x4d, 2, 2, 3,
+      0x4d,
+      0x4d,
+      2,
+      2,
+      3,
     ]);
     expect(MotorBenchStatus.startCustomHeatCommand(35), [0x4d, 0x4d, 3, 4, 35]);
     expect(MotorBenchStatus.startCustomHeatCommand(42), [0x4d, 0x4d, 3, 4, 42]);
@@ -165,6 +210,12 @@ void main() {
     await tester.ensureVisible(start);
     await tester.tap(start);
     expect(sentTarget, 42);
+
+    await pump(4, 7);
+    expect(find.text('Start heat'), findsOneWidget);
+    expect(find.text('Start vibration'), findsOneWidget);
+    expect(find.text('37 °C comparison'), findsNothing);
+    expect(find.text('Heater bench test'), findsNothing);
   });
 
   testWidgets(
@@ -183,7 +234,10 @@ void main() {
             ),
             wearableConfigProvider.overrideWith(_TestConfig.new),
           ],
-          child: MaterialApp(navigatorKey: navigator, home: const DeviceScreen()),
+          child: MaterialApp(
+            navigatorKey: navigator,
+            home: const DeviceScreen(),
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -195,9 +249,13 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 550));
       expect(service.heartbeats, 1);
-      unawaited(navigator.currentState!.pushReplacement<void, void>(
-        MaterialPageRoute(builder: (_) => const Scaffold(body: Text('Other page'))),
-      ));
+      unawaited(
+        navigator.currentState!.pushReplacement<void, void>(
+          MaterialPageRoute(
+            builder: (_) => const Scaffold(body: Text('Other page')),
+          ),
+        ),
+      );
       await tester.pumpAndSettle();
       await tester.pump(const Duration(milliseconds: 550));
       expect(find.byType(DeviceScreen), findsNothing);

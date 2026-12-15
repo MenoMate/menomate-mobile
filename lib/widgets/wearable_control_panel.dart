@@ -1,4 +1,6 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:permission_handler/permission_handler.dart';
 
 import '../models/wearable_state.dart';
 
@@ -125,10 +127,23 @@ class _MotorBenchControlsState extends State<_MotorBenchControls> {
   int _level = 1;
   HeatBenchSelection _heatSelection = HeatBenchSelection.comparison;
   int _customTarget = 38;
+  Future<bool>? _notificationsEnabled;
+
+  Future<bool> _notificationStatus({bool request = false}) async {
+    try {
+      final permission = request
+          ? await Permission.notification.request()
+          : await Permission.notification.status;
+      return permission.isGranted;
+    } catch (_) {
+      return false;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final status = widget.status;
+    final wearable = status.version >= 4;
     final active = status.pattern;
     final heat = status.heat;
     final heatActive = heat?.selection != null;
@@ -139,31 +154,66 @@ class _MotorBenchControlsState extends State<_MotorBenchControls> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('Vibration bench test', style: theme.textTheme.titleMedium),
-        const SizedBox(height: 8),
+        if (wearable &&
+            idle &&
+            !kIsWeb &&
+            defaultTargetPlatform == TargetPlatform.android)
+          FutureBuilder<bool>(
+            future: _notificationsEnabled ??= _notificationStatus(),
+            builder: (context, snapshot) => snapshot.data == false
+                ? TextButton(
+                    onPressed: () => setState(() {
+                      _notificationsEnabled = _notificationStatus(
+                        request: true,
+                      );
+                    }),
+                    child: const Text(
+                      'Allow notifications for screen-off sessions',
+                    ),
+                  )
+                : const SizedBox.shrink(),
+          ),
+        if (wearable && heat != null) ...[
+          _heatControls(
+            heat,
+            idle,
+            temperature != null,
+            status.faultFlags,
+            theme,
+          ),
+          if (!idle)
+            OutlinedButton(onPressed: widget.onStop, child: const Text('Stop')),
+          const Divider(height: 28),
+        ],
         Text(
-          heat == null
-              ? 'Run the prototype off-body. Phone-controlled heat is locked.'
-              : 'Run the prototype off-body with the verified bench setup.',
+          wearable ? 'Vibration' : 'Vibration bench test',
+          style: theme.textTheme.titleMedium,
         ),
+        const SizedBox(height: 8),
+        if (!wearable)
+          Text(
+            heat == null
+                ? 'Run the prototype off-body. Phone-controlled heat is locked.'
+                : 'Run the prototype off-body with the verified bench setup.',
+          ),
         const SizedBox(height: 12),
         Text(
           !status.motorReady
               ? 'Motor unavailable. Check the wearable over USB.'
               : active == null
-              ? 'Motor off'
+              ? (wearable ? 'Choose a pattern and intensity' : 'Motor off')
               : '${active.label} running · Level ${status.level}'
-                    '${status.motorOutputOn ? '' : ' · Pause'}',
+                    '${wearable || status.motorOutputOn ? '' : ' · Pause'}',
           style: theme.textTheme.bodyMedium,
         ),
-        if (temperature != null)
+        if (!wearable && temperature != null)
           Text(
             '${heat?.calibrated == true ? 'Calibrated' : 'Estimated'} '
             'NTC temperature ${temperature.toStringAsFixed(1)} °C',
           ),
-        if ((status.faultFlags & 2) != 0)
+        if (!wearable && (status.faultFlags & 2) != 0)
           const Text('NTC reading unavailable.'),
-        if ((status.faultFlags & 4) != 0)
+        if (!wearable && (status.faultFlags & 4) != 0)
           const Text('Heater fault recorded. Check the USB log.'),
         const SizedBox(height: 12),
         Text('Pattern', style: theme.textTheme.labelLarge),
@@ -200,9 +250,9 @@ class _MotorBenchControlsState extends State<_MotorBenchControls> {
           onPressed: canStart && widget.onStart != null
               ? () => widget.onStart!(_pattern, _level)
               : null,
-          child: const Text('Run for 5 seconds'),
+          child: Text(wearable ? 'Start vibration' : 'Run for 5 seconds'),
         ),
-        if (heat != null) ...[
+        if (!wearable && heat != null) ...[
           const SizedBox(height: 12),
           _heatControls(
             heat,
@@ -212,7 +262,8 @@ class _MotorBenchControlsState extends State<_MotorBenchControls> {
             theme,
           ),
         ],
-        OutlinedButton(onPressed: widget.onStop, child: const Text('Stop')),
+        if (!wearable)
+          OutlinedButton(onPressed: widget.onStop, child: const Text('Stop')),
       ],
     );
   }
@@ -224,8 +275,10 @@ class _MotorBenchControlsState extends State<_MotorBenchControls> {
     int faults,
     ThemeData theme,
   ) {
+    final wearable = widget.status.version >= 4;
     final canStart =
         idle &&
+        (!wearable || heat.calibrated) &&
         sensorValid &&
         heat.cutoffVerified &&
         heat.armed &&
@@ -235,39 +288,58 @@ class _MotorBenchControlsState extends State<_MotorBenchControls> {
         ? HeatBenchSelection.values
               .where(
                 (choice) =>
-                    choice != HeatBenchSelection.custom ||
-                    widget.status.version >= 3,
+                    (!wearable || choice != HeatBenchSelection.comparison) &&
+                    (choice != HeatBenchSelection.custom ||
+                        widget.status.version >= 3),
               )
               .toList()
         : [HeatBenchSelection.comparison];
     final selection = choices.contains(_heatSelection)
         ? _heatSelection
+        : wearable
+        ? HeatBenchSelection.low
         : HeatBenchSelection.comparison;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('Heater bench test', style: theme.textTheme.titleMedium),
+        Text(
+          wearable ? 'Heat' : 'Heater bench test',
+          style: theme.textTheme.titleMedium,
+        ),
         const SizedBox(height: 8),
-        if (heat.selection != null)
+        if (wearable && heat.selection != null)
+          Text('Heat active · Target ${heat.target} °C')
+        else if (wearable && (faults & 6) != 0)
+          const Text('Heat unavailable after a sensor or heater fault.')
+        else if (wearable && !heat.calibrated)
+          const Text('Heat requires temperature sensor calibration.')
+        else if (heat.selection != null)
           Text(
             'Target ${heat.target} °C · ${heat.outputOn ? 'Heater on' : 'Heater resting'}',
           )
         else if (!heat.cutoffVerified)
           const Text('Heat locked until the independent cutoff is verified.')
         else if (!heat.armed)
-          const Text(
-            'Heat is locked for this connection. Send q over USB to arm a heat bench session.',
+          Text(
+            wearable
+                ? 'Reconnect after holding the button on the powered wearable.'
+                : 'Heat is locked for this connection. Send q over USB to arm a heat bench session.',
           )
         else if (!heat.calibrated)
           const Text(
             'Only the 37 °C thermometer comparison is available until calibration is verified.',
           ),
-        if (heat.armed) ...[
+        if (heat.armed && (!wearable || heat.calibrated)) ...[
           const SizedBox(height: 8),
-          const Text(
-            'Keep MenoMate in the foreground and watch the contact thermometer.',
-          ),
+          if (wearable && sensorValid)
+            Text(
+              'Pad sensor ${widget.status.estimatedTemperature!.toStringAsFixed(1)} °C',
+            )
+          else if (!wearable)
+            const Text(
+              'Keep MenoMate in the foreground and watch the contact thermometer.',
+            ),
           Wrap(
             spacing: 8,
             children: [
@@ -307,7 +379,7 @@ class _MotorBenchControlsState extends State<_MotorBenchControls> {
                       ? null
                       : () => widget.onCustomHeatStart!(_customTarget)
                 : () => widget.onHeatStart!(selection),
-            child: const Text('Start heat test'),
+            child: Text(wearable ? 'Start heat' : 'Start heat test'),
           ),
         ],
       ],
