@@ -12,6 +12,8 @@ class WearableControlPanel extends StatelessWidget {
     this.isBusy = false,
     this.onMotorStart,
     this.onMotorStop,
+    this.onStopHeat,
+    this.onStopVibration,
     this.onHeatStart,
     this.onCustomHeatStart,
   });
@@ -21,6 +23,8 @@ class WearableControlPanel extends StatelessWidget {
   final bool isBusy;
   final void Function(MotorBenchPattern, int)? onMotorStart;
   final VoidCallback? onMotorStop;
+  final VoidCallback? onStopHeat;
+  final VoidCallback? onStopVibration;
   final ValueChanged<HeatBenchSelection>? onHeatStart;
   final ValueChanged<int>? onCustomHeatStart;
 
@@ -33,6 +37,8 @@ class WearableControlPanel extends StatelessWidget {
         isBusy: isBusy,
         onStart: onMotorStart,
         onStop: onMotorStop,
+        onStopHeat: onStopHeat,
+        onStopVibration: onStopVibration,
         onHeatStart: onHeatStart,
         onCustomHeatStart: onCustomHeatStart,
       );
@@ -107,6 +113,8 @@ class _MotorBenchControls extends StatefulWidget {
     required this.isBusy,
     required this.onStart,
     required this.onStop,
+    required this.onStopHeat,
+    required this.onStopVibration,
     required this.onHeatStart,
     required this.onCustomHeatStart,
   });
@@ -115,6 +123,8 @@ class _MotorBenchControls extends StatefulWidget {
   final bool isBusy;
   final void Function(MotorBenchPattern, int)? onStart;
   final VoidCallback? onStop;
+  final VoidCallback? onStopHeat;
+  final VoidCallback? onStopVibration;
   final ValueChanged<HeatBenchSelection>? onHeatStart;
   final ValueChanged<int>? onCustomHeatStart;
 
@@ -160,6 +170,13 @@ class _MotorBenchControlsState extends State<_MotorBenchControls> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (status.supportsIndividualStops && heatActive && active != null) ...[
+          OutlinedButton(
+            onPressed: widget.onStop,
+            child: const Text('Stop both'),
+          ),
+          const SizedBox(height: 12),
+        ],
         if (wearable &&
             idle &&
             !kIsWeb &&
@@ -189,7 +206,7 @@ class _MotorBenchControlsState extends State<_MotorBenchControls> {
             status.faultFlags,
             theme,
           ),
-          if (!idle)
+          if (!status.supportsIndividualStops && !idle)
             OutlinedButton(
               onPressed: widget.onStop,
               child: Text(heatActive && active != null ? 'Stop both' : 'Stop'),
@@ -259,12 +276,18 @@ class _MotorBenchControlsState extends State<_MotorBenchControls> {
           ],
         ),
         const SizedBox(height: 12),
-        FilledButton(
-          onPressed: canStart && widget.onStart != null
-              ? () => widget.onStart!(_pattern, _level)
-              : null,
-          child: Text(wearable ? 'Start vibration' : 'Run for 5 seconds'),
-        ),
+        if (status.supportsIndividualStops && active != null)
+          FilledButton.tonal(
+            onPressed: widget.onStopVibration,
+            child: const Text('Stop vibration'),
+          )
+        else
+          FilledButton(
+            onPressed: canStart && widget.onStart != null
+                ? () => widget.onStart!(_pattern, _level)
+                : null,
+            child: Text(wearable ? 'Start vibration' : 'Run for 5 seconds'),
+          ),
         if (!wearable && heat != null) ...[
           const SizedBox(height: 12),
           _heatControls(
@@ -386,16 +409,22 @@ class _MotorBenchControlsState extends State<_MotorBenchControls> {
                   : null,
             ),
           ],
-          FilledButton(
-            onPressed: !canStart
-                ? null
-                : selection == HeatBenchSelection.custom
-                ? widget.onCustomHeatStart == null
-                      ? null
-                      : () => widget.onCustomHeatStart!(_customTarget)
-                : () => widget.onHeatStart!(selection),
-            child: Text(wearable ? 'Start heat' : 'Start heat test'),
-          ),
+          if (widget.status.supportsIndividualStops && heat.selection != null)
+            FilledButton.tonal(
+              onPressed: widget.onStopHeat,
+              child: const Text('Stop heat'),
+            )
+          else
+            FilledButton(
+              onPressed: !canStart
+                  ? null
+                  : selection == HeatBenchSelection.custom
+                  ? widget.onCustomHeatStart == null
+                        ? null
+                        : () => widget.onCustomHeatStart!(_customTarget)
+                  : () => widget.onHeatStart!(selection),
+              child: Text(wearable ? 'Start heat' : 'Start heat test'),
+            ),
         ],
       ],
     );

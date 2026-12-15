@@ -202,6 +202,7 @@ void main() {
     tester,
   ) async {
     int? sentTarget;
+    final stops = <String>[];
     Future<void> pump(
       int version,
       int heatFlags, {
@@ -233,6 +234,9 @@ void main() {
                 onHeatStart: (_) {},
                 onCustomHeatStart: (target) => sentTarget = target,
                 onMotorStart: (_, _) {},
+                onMotorStop: () => stops.add('both'),
+                onStopHeat: () => stops.add('heat'),
+                onStopVibration: () => stops.add('vibration'),
               ),
             ),
           ),
@@ -290,6 +294,19 @@ void main() {
     expect(find.text('Stop both'), findsOneWidget);
     expect(button('Start heat').onPressed, isNull);
     expect(button('Start vibration').onPressed, isNull);
+    expect(find.text('Stop heat'), findsNothing);
+    expect(find.text('Stop vibration'), findsNothing);
+
+    await pump(7, 7, pattern: 1, heat: 5);
+    for (final label in ['Stop heat', 'Stop vibration', 'Stop both']) {
+      final action = find.text(label);
+      await tester.ensureVisible(action);
+      await tester.tap(action);
+      await tester.pump();
+    }
+    expect(stops, ['heat', 'vibration', 'both']);
+    expect(MotorBenchStatus.stopHeatForVersion(7), [0x4d, 0x4d, 7, 5]);
+    expect(MotorBenchStatus.stopVibrationForVersion(7), [0x4d, 0x4d, 7, 6]);
   });
 
   testWidgets(

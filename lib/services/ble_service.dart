@@ -594,6 +594,32 @@ class BleService {
     );
   }
 
+  Future<void> stopWearableHeat() async {
+    final bench = _deviceStatus.motorBench;
+    if (bench != null &&
+        bench.supportsIndividualStops &&
+        bench.connected &&
+        bench.heat?.selection != null) {
+      await _writeCommand(
+        MotorBenchStatus.stopHeatForVersion(bench.version),
+        requireResponse: true,
+      );
+    }
+  }
+
+  Future<void> stopWearableVibration() async {
+    final bench = _deviceStatus.motorBench;
+    if (bench != null &&
+        bench.supportsIndividualStops &&
+        bench.connected &&
+        bench.pattern != null) {
+      await _writeCommand(
+        MotorBenchStatus.stopVibrationForVersion(bench.version),
+        requireResponse: true,
+      );
+    }
+  }
+
   Future<void> startMotorBench(MotorBenchPattern pattern, int level) async {
     final bench = _deviceStatus.motorBench;
     if (bench == null ||

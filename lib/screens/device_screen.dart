@@ -132,9 +132,9 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
     }
   }
 
-  Future<void> _stopMotorBench() async {
+  Future<void> _stopOutput(Future<void> Function(BleService) action) async {
     try {
-      await ref.read(bleServiceProvider).allOff();
+      await action(ref.read(bleServiceProvider));
     } catch (_) {
       // BleService exposes the command error through bleErrorProvider.
     }
@@ -397,7 +397,11 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
                     status: deviceStatus,
                     isBusy: isBusy,
                     onMotorStart: _startMotorBench,
-                    onMotorStop: _stopMotorBench,
+                    onMotorStop: () => _stopOutput((ble) => ble.allOff()),
+                    onStopHeat: () =>
+                        _stopOutput((ble) => ble.stopWearableHeat()),
+                    onStopVibration: () =>
+                        _stopOutput((ble) => ble.stopWearableVibration()),
                     onHeatStart: _startHeatBench,
                     onCustomHeatStart: (target) => _startHeatBench(
                       HeatBenchSelection.custom,

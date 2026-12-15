@@ -155,6 +155,14 @@ class MotorBenchStatus {
 
   static List<int> stopForVersion(int version) => [..._magic, version, 0];
 
+  static List<int> stopHeatForVersion(int version) => [..._magic, version, 5];
+
+  static List<int> stopVibrationForVersion(int version) => [
+    ..._magic,
+    version,
+    6,
+  ];
+
   static List<int> startCommand(
     MotorBenchPattern pattern,
     int level, {
@@ -201,6 +209,7 @@ class MotorBenchStatus {
   final HeatBenchStatus? heat;
 
   bool get supportsConcurrentActuators => version >= 6;
+  bool get supportsIndividualStops => version >= 7;
 
   const MotorBenchStatus({
     this.version = 1,
@@ -221,7 +230,7 @@ class MotorBenchStatus {
     }
     final version = bytes[2];
     if (!((version == 1 && bytes.length == 10) ||
-            (version >= 2 && version <= 6 && bytes.length == 13)) ||
+            (version >= 2 && version <= 7 && bytes.length == 13)) ||
         bytes[4] < 0 ||
         bytes[4] > MotorBenchPattern.values.length ||
         bytes[5] < 1 ||
