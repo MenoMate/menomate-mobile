@@ -536,6 +536,11 @@ class BleService {
             _activeWearableSession(motorBench) &&
             motorBench.heat?.selection != HeatBenchSelection.comparison) {
           _observedSession ??= (DateTime.now(), motorBench);
+          if (motorBench.supportsConcurrentActuators &&
+              motorBench.pattern != null &&
+              motorBench.heat?.selection != null) {
+            _observedSession = (_observedSession!.$1, motorBench);
+          }
         } else {
           _finishSessionReview(
             interrupted: !motorBench.connected || motorBench.faultFlags != 0,
@@ -595,7 +600,9 @@ class BleService {
         !bench.connected ||
         !bench.motorReady ||
         bench.pattern != null ||
-        bench.heat?.selection != null) {
+        (bench.heat?.selection != null &&
+            (!bench.supportsConcurrentActuators ||
+                bench.heat?.selection == HeatBenchSelection.comparison))) {
       _setError(
         'Vibration is unavailable. Check the connection and stop any active session.',
       );
@@ -628,7 +635,9 @@ class BleService {
     if (bench == null ||
         !bench.connected ||
         bench.estimatedTemperature == null ||
-        bench.pattern != null ||
+        (bench.pattern != null &&
+            (!bench.supportsConcurrentActuators ||
+                selection == HeatBenchSelection.comparison)) ||
         (bench.faultFlags & 4) != 0 ||
         heat == null ||
         !heat.armed ||
@@ -668,13 +677,27 @@ class BleService {
 
   Future<void> _startWearableSession(List<int> command, String? label) async {
     if (_isBusy) return;
+    final bench = deviceStatus.motorBench;
+    if (bench?.supportsConcurrentActuators == true &&
+        _activeWearableSession(bench)) {
+      if (_heatHeartbeat?.isActive != true) {
+        _setError('Stop the current session before starting another output.');
+        return;
+      }
+      await _writeCommand(command, requireResponse: true);
+      return;
+    }
     _cancelHeatHeartbeat();
     final epoch = _sessionEpoch;
     _setIsBusy(true);
     try {
       final token = label == null
           ? null
-          : await _prepareBackgroundSession(label);
+          : await _prepareBackgroundSession(
+              bench?.supportsConcurrentActuators == true
+                  ? 'Heat or vibration session active'
+                  : label,
+            );
       if (epoch != _sessionEpoch ||
           !isConnected ||
           WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {

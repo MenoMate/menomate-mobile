@@ -148,7 +148,13 @@ class _MotorBenchControlsState extends State<_MotorBenchControls> {
     final heat = status.heat;
     final heatActive = heat?.selection != null;
     final idle = active == null && !heatActive && !widget.isBusy;
-    final canStart = status.motorReady && idle;
+    final canStart =
+        status.motorReady &&
+        !widget.isBusy &&
+        active == null &&
+        (!heatActive ||
+            (status.supportsConcurrentActuators &&
+                heat!.selection != HeatBenchSelection.comparison));
     final temperature = status.estimatedTemperature;
     final theme = Theme.of(context);
     return Column(
@@ -176,13 +182,18 @@ class _MotorBenchControlsState extends State<_MotorBenchControls> {
         if (wearable && heat != null) ...[
           _heatControls(
             heat,
-            idle,
+            !widget.isBusy &&
+                !heatActive &&
+                (active == null || status.supportsConcurrentActuators),
             temperature != null,
             status.faultFlags,
             theme,
           ),
           if (!idle)
-            OutlinedButton(onPressed: widget.onStop, child: const Text('Stop')),
+            OutlinedButton(
+              onPressed: widget.onStop,
+              child: Text(heatActive && active != null ? 'Stop both' : 'Stop'),
+            ),
           const Divider(height: 28),
         ],
         Text(

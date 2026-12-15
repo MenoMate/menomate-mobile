@@ -200,6 +200,8 @@ class MotorBenchStatus {
   final int faultFlags;
   final HeatBenchStatus? heat;
 
+  bool get supportsConcurrentActuators => version >= 6;
+
   const MotorBenchStatus({
     this.version = 1,
     required this.connected,
@@ -219,7 +221,7 @@ class MotorBenchStatus {
     }
     final version = bytes[2];
     if (!((version == 1 && bytes.length == 10) ||
-            (version >= 2 && version <= 5 && bytes.length == 13)) ||
+            (version >= 2 && version <= 6 && bytes.length == 13)) ||
         bytes[4] < 0 ||
         bytes[4] > MotorBenchPattern.values.length ||
         bytes[5] < 1 ||

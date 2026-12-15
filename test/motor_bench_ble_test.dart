@@ -202,21 +202,26 @@ void main() {
     tester,
   ) async {
     int? sentTarget;
-    Future<void> pump(int version, int heatFlags) async {
+    Future<void> pump(
+      int version,
+      int heatFlags, {
+      int pattern = 0,
+      int heat = 0,
+    }) async {
       final bench = MotorBenchStatus.decode([
         0x4d,
         0x4d,
         version,
         11,
-        0,
+        pattern,
         1,
         0,
         0x74,
         0x0e,
         0,
         heatFlags,
-        0,
-        0,
+        heat,
+        heat == 0 ? 0 : 40,
       ])!;
       await tester.pumpWidget(
         MaterialApp(
@@ -227,6 +232,7 @@ void main() {
                 status: WearableDeviceStatus.fromMotorBench(bench),
                 onHeatStart: (_) {},
                 onCustomHeatStart: (target) => sentTarget = target,
+                onMotorStart: (_, _) {},
               ),
             ),
           ),
@@ -270,6 +276,20 @@ void main() {
     expect(find.text('Start heat'), findsNothing);
     await pump(5, 7);
     expect(find.text('Start heat'), findsOneWidget);
+
+    FilledButton button(String label) => tester.widget<FilledButton>(
+      find.ancestor(of: find.text(label), matching: find.byType(FilledButton)),
+    );
+    await pump(5, 7, heat: 5);
+    expect(button('Start vibration').onPressed, isNull);
+    await pump(6, 7, heat: 5);
+    expect(button('Start vibration').onPressed, isNotNull);
+    await pump(6, 7, pattern: 1);
+    expect(button('Start heat').onPressed, isNotNull);
+    await pump(6, 7, pattern: 1, heat: 5);
+    expect(find.text('Stop both'), findsOneWidget);
+    expect(button('Start heat').onPressed, isNull);
+    expect(button('Start vibration').onPressed, isNull);
   });
 
   testWidgets(
