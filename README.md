@@ -2,8 +2,6 @@
 
 MenoMate Mobile is a Flutter app for menstrual cycle tracking, daily wellness logging, optional online Care, and BLE control of the MenoMate heat and vibration wearable. It uses **Riverpod** and **Drift (SQLite)**.
 
-[Software handoff](docs/software-handoff.md) covers the app and Core design decisions, feature history, demo build, and remaining work.
-
 ---
 
 ## 1. Overview
@@ -80,7 +78,7 @@ MenoMate Mobile is **offline-first**. Users can log symptoms, review local insig
 - Power on the wearable, open **Wearable**, and pair using the device passkey. The app remembers the device for reconnect and supports Forget followed by pairing again. The current firmware advertises on power-up and needs no USB or BOOT interaction for normal use.
 - **Low 36 °C**, **Mid 38 °C**, **High 41 °C** and whole-degree **Custom 35–42 °C** are thermistor targets. Vibration supports **Steady**, **Wave**, **Pulse** and **Grain**, with three intensity levels. Firmware v7 supports **Stop Heat**, **Stop Vibration** and **Stop Both**.
 - Android uses a foreground service and ongoing notification for the session heartbeat and Stop action. Firmware independently handles heartbeat expiry, BLE disconnect, sensor faults, temperature trips and session limits.
-- The elapsed timer starts from confirmed wearable activity and spans overlapping outputs. A finished run can be saved once with optional relief and pain feedback, or discarded. [Firmware and hardware handoffs](https://github.com/MenoMate/Firmware)
+- The elapsed timer starts from confirmed wearable activity and spans overlapping outputs. A finished run can be saved once with optional relief and pain feedback, or discarded. [Wearable firmware](https://github.com/MenoMate/Firmware)
 
 ### F. Care Privacy
 - Online Care may send the current message and earlier messages you wrote in the active chat to the external AI provider.
