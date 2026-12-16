@@ -147,10 +147,7 @@ class ApiService {
     try {
       final response = await _dio.get(
         '/api/v1/logs',
-        queryParameters: {
-          if (startDate != null) 'start_date': startDate,
-          if (endDate != null) 'end_date': endDate,
-        },
+        queryParameters: {'start_date': ?startDate, 'end_date': ?endDate},
       );
       if (response.data is! List) return const <DailyLogResponse>[];
       return (response.data as List)
