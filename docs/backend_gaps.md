@@ -1,6 +1,6 @@
 # MenoMate Backend Truth — Gaps
 
-Source: `lib/services/api_service.dart`, `lib/models/*`, Drift schema v4.
+Sources include `lib/services/api_service.dart`, `lib/models/*`, and Drift schema v8 in `lib/data/app_database.dart`.
 Rule: UI → Riverpod → Repository → Drift/API. No invented fields.
 
 ## Supported today (real persistence)
