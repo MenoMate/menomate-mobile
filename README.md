@@ -1,12 +1,14 @@
 # MenoMate Mobile
 
-The official mobile client for **MenoMate** — an intelligent, privacy-first companion app for menstrual cycle tracking, daily wellness logging, optional online Care, and prototype wearable discovery. Built with **Flutter**, **Riverpod**, and **Drift (SQLite)**.
+MenoMate Mobile is a Flutter app for menstrual cycle tracking, daily wellness logging, optional online Care, and BLE control of the MenoMate heat and vibration wearable. It uses **Riverpod** and **Drift (SQLite)**.
+
+[Software handoff](docs/software-handoff.md) covers the app and Core design decisions, feature history, demo build, and remaining work.
 
 ---
 
 ## 1. Overview
 
-MenoMate Mobile is designed with an **offline-first** architecture. Users can log symptoms, review local history and insights, and scan for wearable prototypes without an internet connection. Signed-in users sync supported records through authenticated requests to the MenoMate Core backend. Supabase handles sign-in. [MenoMate Core](https://github.com/MenoMate/MenoMate_core)
+MenoMate Mobile is **offline-first**. Users can log symptoms, review local insights and connect to the wearable without an internet connection. Signed-in users sync supported records through authenticated requests to Core. Supabase handles sign-in. [MenoMate Core](https://github.com/MenoMate/MenoMate_core)
 
 ### Key Capabilities
 - **Server-Authoritative Cycle Tracking**: Clean visual cycle ring, phase status, and predictive intervals calculated by the backend and cached locally.
@@ -14,7 +16,7 @@ MenoMate Mobile is designed with an **offline-first** architecture. Users can lo
 - **Deterministic Daily Insight**: Evidence-based daily insights and actionable suggestions powered by an internal, fully offline deterministic library.
 - **MenoMate Care** — Online wellness chat with red-flag handling and optional saved-record personalization.
 - **Health Context & Treatment Tracking**: Dedicated profile management for medical background, chronic conditions, and active medications.
-- **Prototype Wearable (BLE)** — Discovery, connection status, short vibration tests, and USB-armed off-body heater tests on compatible DRV8833 firmware.
+- **Wearable (BLE)** — Pair and reconnect, control heat and vibration independently or together, then review and optionally save completed sessions.
 - **Local Reminders** — Daily check-ins and upcoming-period reminders use Android notification permissions and scheduling settings.
 - **Visual Themes** — Sakura (light) and Starry Night (dark).
 
@@ -36,12 +38,12 @@ MenoMate Mobile is designed with an **offline-first** architecture. Users can lo
        Local SQLite (Drift)        FastAPI API (Dio + Bearer JWT)
        Local reads and writes      Signed-in refresh and sync
 
-       Device screen → BLE service → ESP32 prototype
+       Device screen → BLE service → ESP32-C3 wearable
 ```
 
 ### Responsibility Boundaries
 1. **Predictions and observations** — Core computes cycle forecasts. Mobile caches those forecasts and calculates observed summaries from local records.
-2. **Care and wearable controls** — Care provides wellness guidance. Bench testing is available from the Device screen on compatible firmware. Care cannot start a bench test.
+2. **Care and wearable controls** — Care provides wellness guidance. The user controls the wearable from the app through its local BLE connection. Firmware enforces device limits and shutdowns.
 3. **BLE Protocol Isolation**: All Bluetooth UUIDs, packet structures, and characteristic operations reside strictly within the device service layer — UI screens never manipulate raw BLE bytes directly.
 
 ---
@@ -62,7 +64,7 @@ MenoMate Mobile is designed with an **offline-first** architecture. Users can lo
 ### C. Daily Insights and Patterns
 - The Daily Insight library runs offline (`lib/content/insight_library.dart`).
 - Maps the user's current cycle context (phase and day) to an evidence-backed insight paired with a practical action item.
-- The Insights tab shows local patterns and tracking summaries, with charts under expandable details. Signed-in users can also see available synced findings.
+- The Insights tab shows local patterns and tracking summaries, with charts, coverage and heatmap under expandable details. Signed-in users can also see synced findings. The editable cycle-health report uses the selected date range for recorded data and separates the current prediction from observations.
 
 ### D. Offline-First Synchronization
 - **Transport States (`DataState`)**:
@@ -75,11 +77,10 @@ MenoMate Mobile is designed with an **offline-first** architecture. Users can lo
 - Writes are saved to SQLite first. The signed-in app retries queued changes on reconnect.
 
 ### E. Wearable & BLE Integration
-- The Device screen connects directly to the ESP32 prototype over BLE for discovery, pairing, and connection status.
-- Legacy firmware remains status-only. The DRV8833 motor bench firmware reports its capability separately.
-- For an off-body motor test, send `l` from the wearable's USB Serial Monitor, then scan and connect in the Device screen within 60 seconds. Select a pattern and intensity, then run a five-second vibration session. Test Stop and disconnect before repeating. Sending `l` again is required to reopen discovery after disconnect.
-- For an off-body heater check, use a verified physical cutoff and a contact thermometer. Send `q` over USB, reconnect from **Device**, and start the **37 °C comparison**. Keep the Device screen open during heating. On the current firmware, the **35, 38 and 42 °C** presets and **35–42 °C** slider unlock after the firmware's NTC calibration is verified. Custom targets take effect when you start a new test.
-- The firmware stops heat on disconnect or loss of app keepalive, in addition to its local shutdown checks. This is a USB-armed bench interface. Care and production actuation stay gated.
+- Power on the wearable, open **Wearable**, and pair using the device passkey. The app remembers the device for reconnect and supports Forget followed by pairing again. The current firmware advertises on power-up and needs no USB or BOOT interaction for normal use.
+- **Low 36 °C**, **Mid 38 °C**, **High 41 °C** and whole-degree **Custom 35–42 °C** are thermistor targets. Vibration supports **Steady**, **Wave**, **Pulse** and **Grain**, with three intensity levels. Firmware v7 supports **Stop Heat**, **Stop Vibration** and **Stop Both**.
+- Android uses a foreground service and ongoing notification for the session heartbeat and Stop action. Firmware independently handles heartbeat expiry, BLE disconnect, sensor faults, temperature trips and session limits.
+- The elapsed timer starts from confirmed wearable activity and spans overlapping outputs. A finished run can be saved once with optional relief and pain feedback, or discarded. [Firmware and hardware handoffs](https://github.com/MenoMate/Firmware)
 
 ### F. Care Privacy
 - Online Care may send the current message and earlier messages you wrote in the active chat to the external AI provider.
