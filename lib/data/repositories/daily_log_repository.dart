@@ -57,6 +57,53 @@ class DailyLogRepository {
     return loadLocalLogsInRange(userId, start: cutoff);
   }
 
+  /// Pulls remote daily logs within [days] back from today (inclusive) and
+  /// returns the updated local snapshot, preserving pending/conflicted edits.
+  Future<List<DailyLogResponse>> refreshRecentLogs(
+    String userId, {
+    int days = 90,
+  }) {
+    final now = DateTime.now();
+    final cutoff = toIsoDate(
+      DateTime(now.year, now.month, now.day - (days - 1)),
+    );
+    return refreshLogsInRange(userId, start: cutoff);
+  }
+
+  /// Pulls remote daily logs within the inclusive [start]..[end] range and
+  /// caches them locally without overwriting pending or conflicted local edits.
+  /// Falls back to local Drift rows if the remote request fails.
+  Future<List<DailyLogResponse>> refreshLogsInRange(
+    String userId, {
+    required String start,
+    String? end,
+  }) async {
+    try {
+      final remoteLogs = await api.fetchDailyLogs(
+        startDate: start,
+        endDate: end,
+      );
+      if (remoteLogs.isNotEmpty) {
+        await db.transaction(() async {
+          for (final remote in remoteLogs) {
+            final current = await _snapshot(userId, remote.logDate);
+            if (current.$1 != null &&
+                current.$1!.syncState != SyncState.synced) {
+              continue;
+            }
+            await _storeFromResponse(userId, remote, SyncState.synced);
+          }
+        });
+      }
+    } on ApiError catch (error) {
+      if (error is AuthFailure) rethrow;
+      debugPrint('DailyLogRepository.refreshLogsInRange offline/error: $error');
+    } catch (error) {
+      debugPrint('DailyLogRepository.refreshLogsInRange error: $error');
+    }
+    return loadLocalLogsInRange(userId, start: start, end: end);
+  }
+
   /// Account-scoped local snapshot, including pending edits, with inclusive
   /// date bounds. Reads parent and symptom rows in the same transaction.
   Future<List<DailyLogResponse>> loadLocalLogsInRange(

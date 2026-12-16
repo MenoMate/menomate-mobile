@@ -96,9 +96,15 @@ final localLogsInRangeProvider = FutureProvider.autoDispose
     ) async {
       final userId = ref.watch(currentUserIdProvider);
       if (userId == null) return const [];
-      return ref
-          .watch(dailyLogRepositoryProvider)
-          .loadLocalLogsInRange(userId, start: range.start, end: range.end);
+      final offline = _isOffline(ref);
+      final repo = ref.watch(dailyLogRepositoryProvider);
+      return offline
+          ? repo.loadLocalLogsInRange(
+              userId,
+              start: range.start,
+              end: range.end,
+            )
+          : repo.refreshLogsInRange(userId, start: range.start, end: range.end);
     });
 
 /// Offline-capable local pattern summary derived from Drift cycles & logs.
@@ -107,6 +113,7 @@ final localPatternSummaryProvider = FutureProvider<LocalPatternSummary?>((
 ) async {
   final userId = ref.watch(currentUserIdProvider);
   if (userId == null) return null;
+  final offline = _isOffline(ref);
   final cyclesFuture = ref.watch(cycleListProvider.future);
   final repo = ref.watch(dailyLogRepositoryProvider);
   final cycles = await cyclesFuture.then(
@@ -114,7 +121,9 @@ final localPatternSummaryProvider = FutureProvider<LocalPatternSummary?>((
     onError: (Object _, StackTrace _) => null,
   );
   final today = DateTime.now();
-  final logs = await repo.loadRecentLocalLogs(userId, days: 90);
+  final logs = offline
+      ? await repo.loadRecentLocalLogs(userId, days: 90)
+      : await repo.refreshRecentLogs(userId, days: 90);
   final todayIso = toIsoDate(today);
   final hasOlderLogs =
       !logs.any((log) => log.logDate.compareTo(todayIso) <= 0) &&
@@ -261,6 +270,7 @@ Future<void> _syncTrackingRecords(Ref ref, String userId) async {
     await profileRepo.refreshDeviceTimezone(userId);
     await cycleRepo.syncPending(userId);
     await logRepo.syncPending(userId);
+    await logRepo.refreshRecentLogs(userId, days: 90);
     await profileRepo.syncPending(userId);
     // Health context rides the same auth-gated pass. It only ever pushes
     // user-provided values; it never reads predictions and never triggers

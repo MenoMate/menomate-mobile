@@ -57,6 +57,8 @@ class CareInsight {
   final String timePeriod;
   final String confidence;
   final String? caveat;
+  final Map<String, dynamic> supportingCounts;
+  final Map<String, dynamic> dataCompleteness;
 
   const CareInsight({
     required this.insightId,
@@ -66,9 +68,13 @@ class CareInsight {
     required this.timePeriod,
     required this.confidence,
     this.caveat,
+    this.supportingCounts = const {},
+    this.dataCompleteness = const {},
   });
 
   factory CareInsight.fromJson(Map<String, dynamic> json) {
+    final counts = json['supporting_counts'];
+    final completeness = json['data_completeness'];
     return CareInsight(
       insightId: json['insight_id'] as String? ?? '',
       insightType: json['insight_type'] as String? ?? '',
@@ -77,6 +83,16 @@ class CareInsight {
       timePeriod: json['time_period'] as String? ?? '',
       confidence: json['confidence'] as String? ?? 'low',
       caveat: json['caveat'] as String?,
+      supportingCounts: counts is Map<String, dynamic>
+          ? counts
+          : counts is Map
+          ? Map<String, dynamic>.from(counts)
+          : const {},
+      dataCompleteness: completeness is Map<String, dynamic>
+          ? completeness
+          : completeness is Map
+          ? Map<String, dynamic>.from(completeness)
+          : const {},
     );
   }
 }

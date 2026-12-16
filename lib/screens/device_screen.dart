@@ -9,6 +9,14 @@ import '../services/api_service.dart';
 import '../services/ble_service.dart';
 import '../widgets/wearable_control_panel.dart';
 
+/// Account-scoped wearable therapy sessions fetched from `/api/v1/therapy/sessions`.
+final therapyHistoryProvider =
+    FutureProvider.autoDispose<List<TherapySessionResponse>>((ref) async {
+      final user = ref.watch(authStateProvider).value;
+      if (user == null) return const <TherapySessionResponse>[];
+      return ref.watch(apiServiceProvider).getTherapyHistory();
+    });
+
 class DeviceScreen extends ConsumerStatefulWidget {
   const DeviceScreen({super.key});
 
@@ -17,96 +25,6 @@ class DeviceScreen extends ConsumerStatefulWidget {
 }
 
 class _DeviceScreenState extends ConsumerState<DeviceScreen> {
-  bool _savingSession = false;
-
-  Future<void> _saveSession(
-    WearableSessionRecord session,
-    bool? helped, {
-    int? painBefore,
-    int? painAfter,
-  }) async {
-    if (_savingSession) return;
-    if (ref.read(authStateProvider).value == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Sign in to save wearable sessions.')),
-      );
-      return;
-    }
-    setState(() => _savingSession = true);
-    final ble = ref.read(bleServiceProvider);
-    try {
-      await ref
-          .read(apiServiceProvider)
-          .saveWearableSession(
-            session,
-            helped: helped,
-            painBefore: painBefore,
-            painAfter: painAfter,
-          );
-      ble.dismissSessionReview(session);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Wearable session saved.')),
-        );
-      }
-    } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Could not save the session. Try again when connected.',
-            ),
-          ),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _savingSession = false);
-    }
-  }
-
-  Future<void> _reviewPain(WearableSessionRecord session) async {
-    int? before;
-    int? after;
-    final save = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Pain ratings'),
-        scrollable: true,
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final (label, update) in [
-              ('Before the session', (int? value) => before = value),
-              ('After the session', (int? value) => after = value),
-            ])
-              DropdownButtonFormField<int>(
-                decoration: InputDecoration(labelText: label),
-                hint: const Text('Optional · 0–10'),
-                items: [
-                  for (var score = 0; score <= 10; score++)
-                    DropdownMenuItem(value: score, child: Text('$score')),
-                ],
-                onChanged: update,
-              ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Save session'),
-          ),
-        ],
-      ),
-    );
-    if (mounted && save == true) {
-      await _saveSession(session, null, painBefore: before, painAfter: after);
-    }
-  }
-
   Future<void> _startHeatBench(
     HeatBenchSelection selection, {
     int? customTarget,
@@ -167,6 +85,9 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
     final reviews =
         ref.watch(wearableSessionReviewProvider).value ??
         const <WearableSessionRecord>[];
+    final activeSessionStartedAt =
+        ref.watch(activeWearableSessionStartProvider).value ??
+        bleService.activeSessionStartedAt;
 
     final isConnected = status == BleConnectionStatus.connected;
     final isScanning = status == BleConnectionStatus.scanning;
@@ -406,68 +327,24 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
                       HeatBenchSelection.custom,
                       customTarget: target,
                     ),
+                    activeSessionStartedAt: activeSessionStartedAt,
                   ),
                 ),
                 const SizedBox(height: 16),
               ],
 
               if (reviews.isNotEmpty) ...[
-                _DeviceCard(
-                  colorScheme: colorScheme,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        reviews.first.interrupted
-                            ? 'Interrupted session'
-                            : 'Recent session',
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                      const Text(
-                        'Did this session help? Saved sessions can inform Care if you share Device session history.',
-                      ),
-                      Wrap(
-                        spacing: 8,
-                        children: [
-                          TextButton(
-                            onPressed: _savingSession
-                                ? null
-                                : () => _saveSession(reviews.first, true),
-                            child: const Text('Yes, save'),
-                          ),
-                          TextButton(
-                            onPressed: _savingSession
-                                ? null
-                                : () => _saveSession(reviews.first, false),
-                            child: const Text('No, save'),
-                          ),
-                          TextButton(
-                            onPressed: _savingSession
-                                ? null
-                                : () => _saveSession(reviews.first, null),
-                            child: const Text('Save without feedback'),
-                          ),
-                          TextButton(
-                            onPressed: _savingSession
-                                ? null
-                                : () => _reviewPain(reviews.first),
-                            child: const Text('Add pain ratings'),
-                          ),
-                          TextButton(
-                            onPressed: _savingSession
-                                ? null
-                                : () => bleService.dismissSessionReview(
-                                    reviews.first,
-                                  ),
-                            child: const Text('Discard'),
-                          ),
-                        ],
-                      ),
-                    ],
+                _SessionReviewCard(
+                  key: ValueKey(
+                    '${reviews.first.startedAt.microsecondsSinceEpoch}_${reviews.first.endedAt.microsecondsSinceEpoch}',
                   ),
+                  session: reviews.first,
+                  colorScheme: colorScheme,
                 ),
                 const SizedBox(height: 16),
               ],
+              _TherapyHistoryCard(colorScheme: colorScheme),
+              const SizedBox(height: 16),
               if (config.isConfigured)
                 _DeviceCard(
                   colorScheme: colorScheme,
@@ -523,6 +400,423 @@ class _DeviceScreenState extends ConsumerState<DeviceScreen> {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _TherapyHistoryCard extends ConsumerWidget {
+  final ColorScheme colorScheme;
+
+  const _TherapyHistoryCard({required this.colorScheme});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final user = ref.watch(authStateProvider).value;
+    if (user == null) {
+      return _DeviceCard(
+        colorScheme: colorScheme,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Therapy history',
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Sign in to view saved wearable sessions.',
+              style: TextStyle(fontSize: 13, color: colorScheme.secondary),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final historyAsync = ref.watch(therapyHistoryProvider);
+    return _DeviceCard(
+      colorScheme: colorScheme,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'Therapy history',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                ),
+              ),
+              IconButton(
+                icon: const Icon(Icons.refresh_rounded, size: 18),
+                tooltip: 'Refresh therapy history',
+                onPressed: () => ref.invalidate(therapyHistoryProvider),
+              ),
+            ],
+          ),
+          historyAsync.when(
+            loading: () => const Padding(
+              padding: EdgeInsets.symmetric(vertical: 12),
+              child: Center(
+                child: SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+              ),
+            ),
+            error: (_, _) => Text(
+              'Saved therapy history is unavailable offline. Reconnect to sync.',
+              style: TextStyle(fontSize: 13, color: colorScheme.secondary),
+            ),
+            data: (sessions) {
+              if (sessions.isEmpty) {
+                return Text(
+                  'No saved wearable sessions yet.',
+                  style: TextStyle(fontSize: 13, color: colorScheme.secondary),
+                );
+              }
+              final recent = sessions.take(6).toList();
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (var i = 0; i < recent.length; i++) ...[
+                    _TherapyHistoryRow(
+                      session: recent[i],
+                      colorScheme: colorScheme,
+                    ),
+                    if (i < recent.length - 1)
+                      Divider(
+                        height: 16,
+                        color: colorScheme.outline.withValues(alpha: 0.6),
+                      ),
+                  ],
+                ],
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TherapyHistoryRow extends StatelessWidget {
+  final TherapySessionResponse session;
+  final ColorScheme colorScheme;
+
+  const _TherapyHistoryRow({required this.session, required this.colorScheme});
+
+  @override
+  Widget build(BuildContext context) {
+    final hasHeat = session.targetTemperatureC != null;
+    final hasVibration =
+        session.vibrationMode != null && session.vibrationMode != 'off';
+    final title = formatSessionTitle(
+      hasHeat: hasHeat,
+      hasVibration: hasVibration,
+    );
+    final dateAndDuration = formatSessionDateTimeAndDuration(
+      session.startedAt,
+      session.endedAt,
+    );
+    final settings = formatSessionSettings(
+      heatTargetC: session.targetTemperatureC,
+      vibrationMode: session.vibrationMode,
+      vibrationIntensity: session.vibrationIntensity,
+    );
+    final feedback =
+        _formatFeedback(session.feedback) ??
+        (session.noticedImprovement == true
+            ? 'Helped'
+            : session.noticedImprovement == false
+            ? 'Did not help'
+            : null);
+    final pain = session.painBefore != null && session.painAfter != null
+        ? 'Pain ${session.painBefore}/10 → ${session.painAfter}/10'
+        : session.painBefore != null
+        ? 'Pain before ${session.painBefore}/10'
+        : session.painAfter != null
+        ? 'Pain after ${session.painAfter}/10'
+        : null;
+    final outcome = [?pain, ?feedback].join(' · ');
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          style: TextStyle(
+            fontSize: 13.5,
+            fontWeight: FontWeight.w600,
+            color: colorScheme.onSurface,
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          dateAndDuration,
+          style: TextStyle(fontSize: 12, color: colorScheme.secondary),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          settings,
+          style: TextStyle(fontSize: 12.5, color: colorScheme.onSurface),
+        ),
+        if (outcome.isNotEmpty) ...[
+          const SizedBox(height: 2),
+          Text(
+            outcome,
+            style: TextStyle(fontSize: 12, color: colorScheme.secondary),
+          ),
+        ],
+      ],
+    );
+  }
+
+  String? _formatFeedback(String? raw) {
+    switch (raw) {
+      case 'just_right':
+        return 'Felt just right';
+      case 'too_hot':
+        return 'Felt too warm';
+      case 'insufficient_relief':
+        return 'Needed more relief';
+      default:
+        return null;
+    }
+  }
+}
+
+class _SessionReviewCard extends ConsumerStatefulWidget {
+  final WearableSessionRecord session;
+  final ColorScheme colorScheme;
+
+  const _SessionReviewCard({
+    super.key,
+    required this.session,
+    required this.colorScheme,
+  });
+
+  @override
+  ConsumerState<_SessionReviewCard> createState() => _SessionReviewCardState();
+}
+
+class _SessionReviewCardState extends ConsumerState<_SessionReviewCard> {
+  bool? _helped;
+  int? _painBefore;
+  int? _painAfter;
+  bool _saving = false;
+
+  Future<void> _submit() async {
+    if (_saving) return;
+    if (ref.read(authStateProvider).value == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Signing in is required to save this session to your account.',
+          ),
+        ),
+      );
+      return;
+    }
+    setState(() => _saving = true);
+    final ble = ref.read(bleServiceProvider);
+    try {
+      await ref
+          .read(apiServiceProvider)
+          .saveWearableSession(
+            widget.session,
+            helped: _helped,
+            painBefore: _painBefore,
+            painAfter: _painAfter,
+          );
+      ble.dismissSessionReview(widget.session);
+      ref.invalidate(therapyHistoryProvider);
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('Session saved')));
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Could not save session. Please try again.'),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = widget.colorScheme;
+    final isSignedIn = ref.watch(authStateProvider).value != null;
+    final bleService = ref.read(bleServiceProvider);
+    final heatTarget = widget.session.effectiveHeatTargetC;
+    final pattern = widget.session.effectivePattern;
+    final level = widget.session.effectiveLevel;
+    final title = formatSessionTitle(
+      hasHeat: heatTarget != null,
+      hasVibration: pattern != null,
+    );
+    final dateAndDuration = formatSessionDateTimeAndDuration(
+      widget.session.startedAt,
+      widget.session.endedAt,
+      interrupted: widget.session.interrupted,
+    );
+    final settings = formatSessionSettings(
+      heatTargetC: heatTarget,
+      vibrationMode: pattern?.name,
+      vibrationLevel: level,
+    );
+
+    return _DeviceCard(
+      colorScheme: scheme,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Recent session',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: scheme.secondary,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            title,
+            style: Theme.of(context).textTheme.titleMedium
+                ?.copyWith(fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            dateAndDuration,
+            style: TextStyle(fontSize: 12.5, color: scheme.secondary),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            settings,
+            style: TextStyle(fontSize: 13, color: scheme.onSurface),
+          ),
+          const SizedBox(height: 12),
+          const Text(
+            'Did it help?',
+            style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 8,
+            children: [
+              ChoiceChip(
+                label: const Text('Yes'),
+                selected: _helped == true,
+                onSelected: _saving
+                    ? null
+                    : (selected) =>
+                          setState(() => _helped = selected ? true : null),
+              ),
+              ChoiceChip(
+                label: const Text('No'),
+                selected: _helped == false,
+                onSelected: _saving
+                    ? null
+                    : (selected) =>
+                          setState(() => _helped = selected ? false : null),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Theme(
+            data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+            child: ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              childrenPadding: const EdgeInsets.only(top: 6, bottom: 6),
+              title: const Text(
+                'Pain ratings (optional)',
+                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500),
+              ),
+              children: [
+                DropdownButtonFormField<int?>(
+                  initialValue: _painBefore,
+                  decoration: const InputDecoration(
+                    labelText: 'Before the session',
+                    isDense: true,
+                  ),
+                  items: [
+                    const DropdownMenuItem<int?>(
+                      value: null,
+                      child: Text('Not rated'),
+                    ),
+                    for (var score = 0; score <= 10; score++)
+                      DropdownMenuItem<int?>(
+                        value: score,
+                        child: Text('$score / 10'),
+                      ),
+                  ],
+                  onChanged: _saving
+                      ? null
+                      : (v) => setState(() => _painBefore = v),
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<int?>(
+                  initialValue: _painAfter,
+                  decoration: const InputDecoration(
+                    labelText: 'After the session',
+                    isDense: true,
+                  ),
+                  items: [
+                    const DropdownMenuItem<int?>(
+                      value: null,
+                      child: Text('Not rated'),
+                    ),
+                    for (var score = 0; score <= 10; score++)
+                      DropdownMenuItem<int?>(
+                        value: score,
+                        child: Text('$score / 10'),
+                      ),
+                  ],
+                  onChanged: _saving
+                      ? null
+                      : (v) => setState(() => _painAfter = v),
+                ),
+              ],
+            ),
+          ),
+          if (!isSignedIn) ...[
+            const SizedBox(height: 4),
+            Text(
+              'Sign in to save this session to your account.',
+              style: TextStyle(fontSize: 12.5, color: scheme.secondary),
+            ),
+          ],
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: FilledButton(
+                  onPressed: _saving ? null : _submit,
+                  child: _saving
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Text('Save session'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              TextButton(
+                onPressed: _saving
+                    ? null
+                    : () => bleService.dismissSessionReview(widget.session),
+                child: const Text('Discard session'),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }

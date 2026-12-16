@@ -1,3 +1,5 @@
+import 'package:intl/intl.dart' show DateFormat;
+
 import 'wearable_state.dart';
 
 class WearableSessionRecord {
@@ -6,39 +8,152 @@ class WearableSessionRecord {
     required this.endedAt,
     required this.status,
     required this.interrupted,
+    this.heatTargetC,
+    this.vibrationPattern,
+    this.vibrationLevel,
   });
 
   final DateTime startedAt;
   final DateTime endedAt;
   final MotorBenchStatus status;
   final bool interrupted;
+  final int? heatTargetC;
+  final MotorBenchPattern? vibrationPattern;
+  final int? vibrationLevel;
 
-  Map<String, Object?> toJson({
-    bool? helped,
-    int? painBefore,
-    int? painAfter,
-  }) => {
-    'started_at': startedAt.toUtc().toIso8601String(),
-    'ended_at': endedAt.toUtc().toIso8601String(),
-    'mode': 'custom',
-    'target_temperature_c': status.heat?.target,
-    'vibration_intensity': status.pattern == null
-        ? 0
-        : const [75, 85, 95][status.level - 1],
-    'vibration_mode': switch (status.pattern) {
-      MotorBenchPattern.steady => 'continuous',
-      MotorBenchPattern.wave => 'wave',
-      MotorBenchPattern.pulse => 'pulse',
-      MotorBenchPattern.grain => null,
-      null => 'off',
-    },
-    'command_status': 'acknowledged',
-    'ack_status': 'acknowledged',
-    'session_status': interrupted ? 'incomplete' : 'completed',
-    'noticed_improvement': ?helped,
-    'pain_before': ?painBefore,
-    'pain_after': ?painAfter,
-  };
+  int? get effectiveHeatTargetC => heatTargetC ?? status.heat?.target;
+
+  MotorBenchPattern? get effectivePattern => vibrationPattern ?? status.pattern;
+
+  int? get effectiveLevel {
+    if (effectivePattern == null) return null;
+    return vibrationLevel ?? status.level;
+  }
+
+  Map<String, Object?> toJson({bool? helped, int? painBefore, int? painAfter}) {
+    final heatTarget = effectiveHeatTargetC;
+    final pattern = effectivePattern;
+    final level = effectiveLevel;
+    return {
+      'started_at': startedAt.toUtc().toIso8601String(),
+      'ended_at': endedAt.toUtc().toIso8601String(),
+      'mode': 'custom',
+      'target_temperature_c': heatTarget,
+      'vibration_intensity': pattern == null || level == null
+          ? 0
+          : const [75, 85, 95][level - 1],
+      'vibration_mode': switch (pattern) {
+        MotorBenchPattern.steady => 'continuous',
+        MotorBenchPattern.wave => 'wave',
+        MotorBenchPattern.pulse => 'pulse',
+        MotorBenchPattern.grain => null,
+        null => 'off',
+      },
+      'command_status': 'acknowledged',
+      'ack_status': 'acknowledged',
+      'session_status': interrupted ? 'incomplete' : 'completed',
+      'noticed_improvement': ?helped,
+      'pain_before': ?painBefore,
+      'pain_after': ?painAfter,
+    };
+  }
+}
+
+/// Shared session summary formatting used by both Recent session and Therapy history.
+String formatSessionTitle({required bool hasHeat, required bool hasVibration}) {
+  if (hasHeat && hasVibration) return 'Heat + vibration session';
+  if (hasHeat) return 'Heat session';
+  if (hasVibration) return 'Vibration session';
+  return 'Wearable session';
+}
+
+String formatSessionElapsed(Duration duration) {
+  final clampedMs = duration.inMilliseconds.clamp(0, 86400000);
+  if (clampedMs == 0) return '0 sec';
+  final secs = clampedMs < 1000 ? 1 : clampedMs ~/ 1000;
+  if (secs < 60) return '$secs sec';
+  final mins = secs ~/ 60;
+  final rem = secs % 60;
+  return rem == 0 ? '$mins min' : '$mins min $rem sec';
+}
+
+String formatSessionDateTimeAndDuration(
+  DateTime startedAt,
+  DateTime? endedAt, {
+  bool interrupted = false,
+}) {
+  final datePart = DateFormat('MMM d, h:mm a').format(startedAt.toLocal());
+  final parts = <String>[datePart];
+  if (endedAt != null) {
+    parts.add(formatSessionElapsed(endedAt.difference(startedAt)));
+  }
+  if (interrupted) parts.add('Interrupted');
+  return parts.join(' · ');
+}
+
+String? _vibrationPatternLabel(String? mode) {
+  switch (mode?.toLowerCase()) {
+    case 'continuous':
+    case 'steady':
+      return 'Steady vibration';
+    case 'wave':
+      return 'Wave vibration';
+    case 'pulse':
+      return 'Pulse vibration';
+    case 'grain':
+      return 'Grain vibration';
+    case 'off':
+    case null:
+    case '':
+      return null;
+    default:
+      final clean = mode!.trim();
+      return '${clean[0].toUpperCase()}${clean.substring(1)} vibration';
+  }
+}
+
+String? _vibrationLevelOrIntensityLabel({int? level, int? intensity}) {
+  if (level != null && level >= 1 && level <= 3) return 'Level $level';
+  switch (intensity) {
+    case 75:
+      return 'Level 1';
+    case 85:
+      return 'Level 2';
+    case 95:
+      return 'Level 3';
+    default:
+      if (intensity != null && intensity > 0) return '$intensity%';
+      return null;
+  }
+}
+
+String formatSessionSettings({
+  num? heatTargetC,
+  String? vibrationMode,
+  int? vibrationLevel,
+  int? vibrationIntensity,
+}) {
+  final parts = <String>[];
+  if (heatTargetC != null) {
+    final rounded = heatTargetC == heatTargetC.roundToDouble()
+        ? heatTargetC.round().toString()
+        : heatTargetC.toStringAsFixed(1);
+    parts.add('Heat $rounded °C');
+  }
+  final patternLabel = _vibrationPatternLabel(vibrationMode);
+  if (patternLabel != null) {
+    final levelOrIntensity = _vibrationLevelOrIntensityLabel(
+      level: vibrationLevel,
+      intensity: vibrationIntensity,
+    );
+    parts.add(
+      levelOrIntensity != null
+          ? '$patternLabel, $levelOrIntensity'
+          : patternLabel,
+    );
+  }
+  if (parts.isEmpty) return 'Settings unavailable';
+  return parts.join(' · ');
 }
 
 class TherapyRecommendationResponse {
@@ -87,6 +202,7 @@ class TherapySessionResponse {
   final int? painBefore;
   final int? painAfter;
   final String? feedback;
+  final bool? noticedImprovement;
   final DateTime createdAt;
 
   TherapySessionResponse({
@@ -102,6 +218,7 @@ class TherapySessionResponse {
     this.painBefore,
     this.painAfter,
     this.feedback,
+    this.noticedImprovement,
     required this.createdAt,
   });
 
@@ -121,6 +238,7 @@ class TherapySessionResponse {
       painBefore: json['pain_before'] as int?,
       painAfter: json['pain_after'] as int?,
       feedback: json['feedback'] as String?,
+      noticedImprovement: json['noticed_improvement'] as bool?,
       createdAt: DateTime.parse(json['created_at']),
     );
   }
