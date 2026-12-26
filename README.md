@@ -179,25 +179,11 @@ flutter test
 
 The Android distribution target is a release-signed APK attached to a GitHub Release. The current Gradle configuration signs release builds with the debug key. Configure release signing before distributing broadly.
 
-Build the APK locally with all three public runtime defines (as documented in §8), then upload `build/app/outputs/flutter-apk/app-release.apk` manually to the GitHub Release. A manual-only placeholder workflow also lives in `.github/workflows/release.yml` (`workflow_dispatch`, requiring `SUPABASE_URL` and `SUPABASE_ANON_KEY` in GitHub Actions secrets before running).
-
-### Building the Android Release APK
-
-```powershell
-flutter build apk --release `
-  --dart-define=API_BASE_URL="https://menomate-core.onrender.com" `
-  --dart-define=SUPABASE_URL="https://your-project.supabase.co" `
-  --dart-define=SUPABASE_ANON_KEY="your-anon-key"
-```
-
-*(Optional: Add `--split-per-abi` to compile optimized, smaller APKs per device architecture).*
-
-The completed installer will be output to:
-```
-build/app/outputs/flutter-apk/app-release.apk
-```
+Build the APK locally with all three public runtime defines from §8, then upload `build/app/outputs/flutter-apk/app-release.apk` manually to the GitHub Release (optional `--split-per-abi` creates smaller per-ABI APKs). A manual-only placeholder workflow also lives in `.github/workflows/release.yml` (`workflow_dispatch`, requiring `SUPABASE_URL` and `SUPABASE_ANON_KEY` in GitHub Actions secrets).
 
 > **Platform Support**: The current build supports **Android** (local persistence uses native SQLite FFI via `drift/native.dart`, and `ios/Runner/Info.plist` does not yet include iOS Bluetooth usage descriptions). Web and desktop builds are not currently supported.
+
+**Related docs:** [Backend gaps](docs/backend_gaps.md) · [Launcher icon](docs/launcher_icon.md) · [Insights evidence spec](docs/insights-evidence-content-spec.md) · [Reproductive health spec](docs/reproductive-health-spec.md) · [Reproductive safety boundaries](docs/reproductive-safety-boundaries.md)
 
 ---
 
