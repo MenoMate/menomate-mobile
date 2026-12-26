@@ -66,6 +66,7 @@ MenoMate Mobile is **offline-first**. Users can log symptoms, review local insig
 
 ### D. Offline-First Synchronization
 - **Transport States (`DataState`)**:
+  - `NoData`: No local entry exists yet (and remote has not contradicted that).
   - `Fresh`: Verified by a successful server round-trip.
   - `Cached`: Displaying local database state while remote is unreachable.
   - `PendingSync`: Changes saved locally, queued for upstream synchronization.
@@ -100,14 +101,14 @@ lib/
 ├── content/
 │   └── insight_library.dart   # Deterministic local Daily Insight engine
 ├── data/
-│   ├── app_database.dart      # Drift SQLite database schema (v7) & local migrations
+│   ├── app_database.dart      # Drift SQLite database schema (v8) & local migrations
 │   ├── sync_policy.dart       # DataState definitions & typed ApiError mappings
-│   └── repositories/          # Repositories: Cycle, DailyLog, Profile, HealthContext
+│   └── repositories/          # Cycle, DailyLog, Profile, HealthContext, Reproductive
 ├── models/                    # Typed data transfer objects & domain models
 ├── providers/                 # Riverpod state notifiers & async data providers
 ├── screens/                   # Application views (Auth, Onboarding, Logger, Home)
 │   └── tabs/                  # Tabs: Home, Calendar, Insights, Care, More
-├── services/                  # ApiService (REST) & BleService (Wearable Bluetooth)
+├── services/                  # ApiService, BleService, NotificationService
 └── widgets/                   # Reusable UI components, cycle ring, cards, dialogs
 ```
 
@@ -156,7 +157,7 @@ flutter run --dart-define=API_BASE_URL="https://menomate-core.onrender.com" \
             --dart-define=SUPABASE_ANON_KEY="your-anon-key"
 ```
 
-*(Pre-configured debug targets are also available in `.vscode/launch.json` for one-click debugging).*
+*(Pre-configured debug targets are also available in `.vscode/launch.json`. The Web/Chrome/Edge/Windows targets included in that file are unsupported for BLE and native SQLite builds.)*
 
 ---
 
@@ -176,25 +177,22 @@ flutter test
 
 ## 7. Production Releases
 
-The Android distribution target is a release-signed APK attached to a GitHub Release. The current Gradle configuration signs release builds with the debug key. Configure release signing before distributing an APK.
+The Android distribution target is a release-signed APK attached to a GitHub Release. The current Gradle configuration signs release builds with the debug key. Configure release signing before distributing broadly.
 
-### Building the Android Release APK
+Build the APK locally with all three public runtime defines from §8, then upload `build/app/outputs/flutter-apk/app-release.apk` manually to the GitHub Release (optional `--split-per-abi` creates smaller per-ABI APKs). A manual-only placeholder workflow also lives in `.github/workflows/release.yml` (`workflow_dispatch`, requiring `SUPABASE_URL` and `SUPABASE_ANON_KEY` in GitHub Actions secrets).
 
-```powershell
-flutter build apk --release `
-  --dart-define=API_BASE_URL="https://menomate-core.onrender.com" `
-  --dart-define=SUPABASE_URL="https://your-project.supabase.co" `
-  --dart-define=SUPABASE_ANON_KEY="your-anon-key"
-```
+> **Platform Support**: The current build supports **Android** (local persistence uses native SQLite FFI via `drift/native.dart`, and `ios/Runner/Info.plist` does not yet include iOS Bluetooth usage descriptions). Web and desktop builds are not currently supported.
 
-*(Optional: Add `--split-per-abi` to compile optimized, smaller APKs per device architecture).*
+## Documentation
 
-The completed installer will be output to:
-```
-build/app/outputs/flutter-apk/app-release.apk
-```
+Code and tests are authoritative over archived or Phase 0 design documents.
 
-> **Platform Support**: MenoMate Mobile targets **Android** and **iOS** (local persistence uses native SQLite FFI via `drift/native.dart`). Web builds are not currently supported.
+| Document | Purpose |
+| :--- | :--- |
+| [Backend gaps](docs/backend_gaps.md) | What is persisted, parked, local-only, or unsupported |
+| [Launcher icon](docs/launcher_icon.md) | Native icon configuration and asset source |
+
+Historical Phase 0 / Phase 6A design specifications live in [`docs/archive/`](docs/archive/).
 
 ---
 
@@ -214,4 +212,4 @@ Values passed with `--dart-define` can be read from the app binary. Use the publ
 
 ## 9. License
 
-This repository is licensed under the **MIT License** — see the [LICENSE](LICENSE) file for full details.
+No `LICENSE` file is currently included in this repository. Add one before public distribution under a chosen license.
