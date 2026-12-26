@@ -1,19 +1,16 @@
 name: Build and Release Android APK
 
 on:
-  push:
-    tags:
-      - 'v*'
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag name (e.g. v1.0.0-demo.1)'
+        description: 'Release tag name (e.g. v1.0.0)'
         required: true
-        default: 'v1.0.0-demo.1'
+        default: 'v1.0.0'
       prerelease:
         description: 'Publish as prerelease'
         type: boolean
-        default: true
+        default: false
 
 permissions:
   contents: write
@@ -44,8 +41,17 @@ jobs:
       - name: Run static analysis
         run: dart analyze .
 
+      - name: Run tests
+        run: flutter test --no-pub
+
+      # Placeholder for optional future GitHub Actions releases.
+      # Requires SUPABASE_URL and SUPABASE_ANON_KEY in repository Actions secrets.
       - name: Build release APK
-        run: flutter build apk --release --dart-define=API_BASE_URL=https://menomate-core.onrender.com
+        run: >-
+          flutter build apk --release
+          --dart-define=API_BASE_URL=https://menomate-core.onrender.com
+          --dart-define=SUPABASE_URL=${{ secrets.SUPABASE_URL }}
+          --dart-define=SUPABASE_ANON_KEY=${{ secrets.SUPABASE_ANON_KEY }}
 
       - name: Determine release metadata
         id: meta

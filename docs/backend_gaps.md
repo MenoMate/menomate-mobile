@@ -11,9 +11,9 @@ Rule: UI → Riverpod → Repository → Drift/API. No invented fields.
 - Cycles: `period_start`, `period_end?` (+ server ids, lengths, intervals).
   - `GET /api/v1/cycles`, `POST /api/v1/cycles`, `PATCH /api/v1/cycles/{id}`,
     `GET /api/v1/cycles/current`, `POST /api/v1/cycles/current/end`
-- Daily logs: `pain?` (null=not provided, 0=no pain), `mood[]`,
+- Daily logs: `pain?` (null=not provided, 0=no pain), `daily_impact?`, `mood[]`,
   `discharge?`, `flow?`, `symptoms[{symptom_type,severity}]`, `notes?`.
-  - `GET /api/v1/logs/{date}`, `POST /api/v1/logs`
+  - `GET /api/v1/logs`, `GET /api/v1/logs/{date}`, `POST /api/v1/logs`
 - Predictions (server-only): `predicted_next_period`, `days_until`,
   `prediction_status`, `prediction_confidence`, `prediction_source`,
   `phase`, averages. Frontend displays verbatim; never computes.
@@ -23,8 +23,17 @@ Rule: UI → Riverpod → Repository → Drift/API. No invented fields.
   - Conditions: 12 curated codes + `other`+`custom_label`, `note?`, `is_active`.
   - Medications: free-text `name`, `note?`, `is_active`.
 - Care: `POST /api/v1/care/interactions` (tiered, deterministic red-flag
-  triage server-side; frontend never reasons medically).
+  triage server-side; frontend never reasons medically), `GET /api/v1/care/insights`,
+  consent (`GET/PUT /api/v1/care/consent`), and memories CRUD.
+- Therapy sessions: `GET/POST /api/v1/therapy/sessions` (explicit user saves and history).
+- Account data controls: `GET /api/v1/account/export`, `DELETE /api/v1/account`
+  (requires backend `SUPABASE_SERVICE_ROLE_KEY`; returns `503` when unset).
 - Devices: `GET/POST /api/v1/devices` (registration only).
+- Reproductive modules (implemented in Core/mobile, outside active demo navigation):
+  `/api/v1/reproductive/*` endpoints, Drift tables, and screens for fertility
+  observations, pregnancy context, and reproductive-aging context.
+- Local reminders: on-device scheduling via `NotificationService` and
+  `/settings/notifications` (no backend reminder table or push service).
 
 ## NOT supported — do not fake
 
@@ -64,27 +73,19 @@ Rule: UI → Riverpod → Repository → Drift/API. No invented fields.
   lands; keep `kUserInterests` ids stable as the wire vocabulary.
 
 ### FEATURE: Fertility / ovulation / fertile window
-- CURRENT STATUS: Not shown. Only backend `phase` string displayed;
-  `fertility_awareness` exists solely as one contraception enum value.
-- BACKEND GAP: No fertile-window/ovulation-date/LH endpoint.
-- REQUIRED: Product + clinical decision first; then server-computed
-  fields with confidence/source. Never client-computed.
-- FRONTEND WORK: Render server spans with distinct style + legend.
+- CURRENT STATUS: Backend `/api/v1/reproductive/*` endpoints, mobile repository,
+  and screens are implemented but kept outside active demo navigation.
+- Note: Do not re-enable in active demo navigation without product review.
 
 ### FEATURE: Pregnancy mode / perimenopause mode
-- CURRENT STATUS: `pregnancy_context` enum stored verbatim; explicitly
-  does not change predictions (see reproductive screen copy).
-  No perimenopause field at all.
-- BACKEND GAP: No due-date/trimester/mode; no menopause-stage/HRT.
-- REQUIRED: New tables/endpoints + safety review.
-- FRONTEND WORK: Dedicated modes only after contract lands.
+- CURRENT STATUS: Backend `/api/v1/reproductive/*` endpoints, mobile repository,
+  and screens exist for pregnancy and reproductive-aging context, kept outside
+  active demo navigation.
 
 ### FEATURE: Reminders / notifications
-- CURRENT STATUS: None. No scheduling, push-token (beyond devices),
-  or preference UI.
-- BACKEND GAP: No reminder endpoint/table.
-- REQUIRED: Notification prefs + scheduling contract.
-- FRONTEND WORK: Settings section + permission flow after backend.
+- CURRENT STATUS: Implemented locally on-device via `NotificationService` and
+  `/settings/notifications`.
+- BACKEND GAP: No backend reminder sync, push-token table, or remote scheduling API.
 
 ### FEATURE: Additional reproductive features
 - Same rule: document contract first; never invent API fields,
