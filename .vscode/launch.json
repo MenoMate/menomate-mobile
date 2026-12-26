@@ -16,7 +16,7 @@
       "request": "launch",
       "type": "dart",
       "toolArgs": [
-        "--dart-define=API_BASE_URL=https://menomate-core.onrender.com",
+        "--dart-define=API_BASE_URL=https://your-backend.example.com",
         "--dart-define=SUPABASE_URL=https://lnuhglauxlqtqzetvshz.supabase.co",
         "--dart-define=SUPABASE_ANON_KEY=sb_publishable_BAJLAeOchhYIEf69SpTNXA_z63UHzZ_"
       ]
@@ -32,7 +32,7 @@
         "8080"
       ],
       "toolArgs": [
-        "--dart-define=API_BASE_URL=https://menomate-core.onrender.com",
+        "--dart-define=API_BASE_URL=https://your-backend.example.com",
         "--dart-define=SUPABASE_URL=https://lnuhglauxlqtqzetvshz.supabase.co",
         "--dart-define=SUPABASE_ANON_KEY=sb_publishable_BAJLAeOchhYIEf69SpTNXA_z63UHzZ_"
       ]
@@ -46,7 +46,7 @@
         "chrome"
       ],
       "toolArgs": [
-        "--dart-define=API_BASE_URL=https://menomate-core.onrender.com",
+        "--dart-define=API_BASE_URL=https://your-backend.example.com",
         "--dart-define=SUPABASE_URL=https://lnuhglauxlqtqzetvshz.supabase.co",
         "--dart-define=SUPABASE_ANON_KEY=sb_publishable_BAJLAeOchhYIEf69SpTNXA_z63UHzZ_"
       ]
@@ -60,7 +60,7 @@
         "edge"
       ],
       "toolArgs": [
-        "--dart-define=API_BASE_URL=https://menomate-core.onrender.com",
+        "--dart-define=API_BASE_URL=https://your-backend.example.com",
         "--dart-define=SUPABASE_URL=https://lnuhglauxlqtqzetvshz.supabase.co",
         "--dart-define=SUPABASE_ANON_KEY=sb_publishable_BAJLAeOchhYIEf69SpTNXA_z63UHzZ_"
       ]
@@ -74,7 +74,7 @@
         "windows"
       ],
       "toolArgs": [
-        "--dart-define=API_BASE_URL=https://menomate-core.onrender.com",
+        "--dart-define=API_BASE_URL=https://your-backend.example.com",
         "--dart-define=SUPABASE_URL=https://lnuhglauxlqtqzetvshz.supabase.co",
         "--dart-define=SUPABASE_ANON_KEY=sb_publishable_BAJLAeOchhYIEf69SpTNXA_z63UHzZ_"
       ]

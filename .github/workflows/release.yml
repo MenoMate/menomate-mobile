@@ -45,11 +45,11 @@ jobs:
         run: flutter test --no-pub
 
       # Placeholder for optional future GitHub Actions releases.
-      # Requires SUPABASE_URL and SUPABASE_ANON_KEY in repository Actions secrets.
+      # Requires API_BASE_URL, SUPABASE_URL, and SUPABASE_ANON_KEY in repository Actions secrets.
       - name: Build release APK
         run: >-
           flutter build apk --release
-          --dart-define=API_BASE_URL=https://menomate-core.onrender.com
+          --dart-define=API_BASE_URL=${{ secrets.API_BASE_URL }}
           --dart-define=SUPABASE_URL=${{ secrets.SUPABASE_URL }}
           --dart-define=SUPABASE_ANON_KEY=${{ secrets.SUPABASE_ANON_KEY }}
 

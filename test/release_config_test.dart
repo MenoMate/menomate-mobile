@@ -29,7 +29,7 @@ void main() {
 
     test('accepts the production backend', () {
       expect(
-        Env.isDevelopmentEndpoint('https://menomate-core.onrender.com'),
+        Env.isDevelopmentEndpoint('https://your-backend.example.com'),
         isFalse,
       );
       expect(
@@ -47,7 +47,7 @@ void main() {
   group('apiUrl resolution', () {
     test('injected define always wins', () {
       // This file is also executed with
-      // --dart-define=API_BASE_URL=https://menomate-api.onrender.com
+      // --dart-define=API_BASE_URL=https://your-backend.example.com
       // during release verification; without the define the debug
       // default below applies instead.
       const injected = String.fromEnvironment('API_BASE_URL');
@@ -63,7 +63,7 @@ void main() {
     test('release fallback constant is the production backend', () {
       expect(
         Env.productionApiUrl,
-        'https://menomate-core.onrender.com',
+        'https://your-backend.example.com',
       );
       expect(Env.isDevelopmentEndpoint(Env.productionApiUrl), isFalse);
       expect(

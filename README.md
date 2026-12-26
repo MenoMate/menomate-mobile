@@ -152,7 +152,7 @@ flutter run --dart-define=API_BASE_URL="http://127.0.0.1:8000" \
 
 #### Against Production Backend:
 ```bash
-flutter run --dart-define=API_BASE_URL="https://menomate-core.onrender.com" \
+flutter run --dart-define=API_BASE_URL="https://your-backend.example.com" \
             --dart-define=SUPABASE_URL="https://your-project.supabase.co" \
             --dart-define=SUPABASE_ANON_KEY="your-anon-key"
 ```
@@ -202,7 +202,7 @@ Values passed with `--dart-define` can be read from the app binary. Use the publ
 
 | Define Name | Mandatory in Release | Purpose | Default / Fallback |
 | :--- | :---: | :--- | :--- |
-| `API_BASE_URL` | No | Base URL of MenoMate Core API | `https://menomate-core.onrender.com` (Release) / `http://127.0.0.1:8000` (Debug) |
+| `API_BASE_URL` | **Yes** (in release) | Base URL of your deployed MenoMate Core API | `https://your-backend.example.com` placeholder (Release) / `http://127.0.0.1:8000` (Debug) |
 | `SUPABASE_URL` | **Yes** | Supabase project endpoint for client authentication | Must be passed at build time |
 | `SUPABASE_ANON_KEY` | **Yes** | Public client anonymous API key | Must be passed at build time |
 

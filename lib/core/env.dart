@@ -15,9 +15,9 @@ class Env {
   /// was passed to the build/run command.
   static const _apiBaseUrlDefine = String.fromEnvironment('API_BASE_URL');
 
-  /// Production backend. Release/profile builds fall back to this instead
-  /// of localhost so a release can never silently target a dev server.
-  static const productionApiUrl = 'https://menomate-core.onrender.com';
+  /// Production backend placeholder. Pass your deployed backend URL via
+  /// `--dart-define=API_BASE_URL=https://...` when building a release.
+  static const productionApiUrl = 'https://your-backend.example.com';
 
   /// Development backend for debug runs without explicit injection.
   /// Debug-only: never used by release/profile builds (see [apiUrl] and
