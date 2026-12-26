@@ -183,7 +183,16 @@ Build the APK locally with all three public runtime defines from §8, then uploa
 
 > **Platform Support**: The current build supports **Android** (local persistence uses native SQLite FFI via `drift/native.dart`, and `ios/Runner/Info.plist` does not yet include iOS Bluetooth usage descriptions). Web and desktop builds are not currently supported.
 
-**Related docs:** [Backend gaps](docs/backend_gaps.md) · [Launcher icon](docs/launcher_icon.md) · [Insights evidence spec](docs/insights-evidence-content-spec.md) · [Reproductive health spec](docs/reproductive-health-spec.md) · [Reproductive safety boundaries](docs/reproductive-safety-boundaries.md)
+## Documentation
+
+Code and tests are authoritative over archived or Phase 0 design documents.
+
+| Document | Purpose |
+| :--- | :--- |
+| [Backend gaps](docs/backend_gaps.md) | What is persisted, parked, local-only, or unsupported |
+| [Launcher icon](docs/launcher_icon.md) | Native icon configuration and asset source |
+
+Historical Phase 0 / Phase 6A design specifications live in [`docs/archive/`](docs/archive/).
 
 ---
 
